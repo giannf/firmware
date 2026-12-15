@@ -70,11 +70,13 @@ release carries it: it is part of the kit file name (`openlsc-kit-<model-id>-X.Y
 board, SoC, flash layout or stock firmware family gets a new one.
 
 What the model file holds: the display name, the article numbers, the SoC, the flash size, the partition layout the build
-requires, and the stock firmware fingerprints (kernel string, sha256 of the stock APP, squashfs format, BusyBox) each with a
-status: `validated`, `reported` or `untested`.
+requires, the image sensor, and the stock firmware fingerprints (kernel string, sha256 and md5 of the stock APP, squashfs
+format, BusyBox, stock firmware version) each with a status: `validated`, `reported` or `untested`.
 
-`build_firmware.sh` reads these files to give its verdict on your backup, and `kit/verify_kit.sh --expect-model ID`
-refuses a kit made for another model. The solar camera has no model file yet: `compose.py` checks the owner's partitions
+These files are the only list of known cameras. `build_firmware.sh` reads them to give its verdict on your backup;
+`installer/make-card.sh` to accept a backup, and to ask for `--i-understand-untested` unless its record is validated;
+the installer card writes only over the stock firmware of the model its backup came from; and
+`kit/verify_kit.sh --expect-model ID` refuses a kit made for another model. The solar camera has no model file yet: `compose.py` checks the owner's partitions
 against the SHA-256s of the one verified stock firmware.
 
 ## Adding a new model
@@ -82,13 +84,22 @@ against the SHA-256s of the one verified stock firmware.
 Several LSC cameras are planned; a new model needs real hardware, not only a new line:
 
 1. **Hardware.** Back up the stock camera (see the [backup guide](manual/backup-uart.md)), read the article number and SI
-   code on the label, `cat /proc/cpuinfo`, `cat /proc/mtd`, `uname -r` and `uname -v`, and the sha256 of the stock APP
-   partition. If the sensor, the IR or LED wiring or the register maps differ, `ak_rtsp` needs code changes too.
-2. **Registry entry.** Add `kit/models/<model-id>.txt` (copy the existing file and read its comment): the header,
-   and a record with the fingerprints, status `untested` at first.
-3. **Validation.** Build an image from a kit of that model, flash a real unit, run `openlsc_hwcheck.sh` on it and the
+   code on the label, `cat /proc/cpuinfo`, `cat /proc/mtd`, `uname -r` and `uname -v`, and the sha256 and md5 of the
+   stock APP partition. The stock APP's `modules/sensor_<name>.ko` names the image sensor.
+2. **Sensor.** One `ak_rtsp` serves every camera of a board: it reads at start which sensor module the stock boot loaded.
+   A sensor it does not know yet is one entry in `g_sensors` (`firmware/core/sensor.c`) and its module in
+   `SENSOR_MODULES` (`sensor.h`): resolution, H.264 level, the frame timings `{fps, VTS, third word}` by day and at
+   night as the stock firmware sends them (an `isp_hook` capture), the night trigger just under the day exposure
+   ceiling, and whether the sensor is mounted upside down. Defaults stay the stock ones (bitrate, quantiser).
+   `tests/sensor_test.sh` checks the entry; `build_firmware.sh` refuses a stock APP whose sensor `ak_rtsp` does not
+   know. If the IR or LED wiring or the register maps differ, `ak_rtsp` needs code changes too; a different SoC is a
+   new board.
+3. **Registry entry.** Add `kit/models/<model-id>.txt` (copy the existing file and read its comment): the header,
+   and a record with the fingerprints, status `untested` at first. Nothing else lists models: the image build, the
+   installer and the cards read this file.
+4. **Validation.** Build an image from a kit of that model, flash a real unit, run `openlsc_hwcheck.sh` on it and the
    checks of the [testing status](testing-status.md). Only then change the record to `validated`.
-4. **Release.** `kit/make_kit.sh --model ID` builds the kit of one model ([kit/README.md](../kit/README.md)). Official
+5. **Release.** `kit/make_kit.sh --model ID` builds the kit of one model ([kit/README.md](../kit/README.md)). Official
    releases (signed kits) are planned; there is no release process yet.
 
 ## Report your camera

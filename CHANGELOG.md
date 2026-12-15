@@ -27,6 +27,16 @@ assistant, which OpenLSC no longer has), never published; they are kept as histo
 
 ### Changed
 
+- One `ak_rtsp` for every camera of a board. What differs between image sensors (resolution, H.264 level, the frame
+  timings by day and at night, the night-mode trigger, the default bitrate, a sensor mounted upside down) is a table,
+  `firmware/core/sensor.h`, and `ak_rtsp` picks its entry at start from the sensor module the stock boot loaded. A sensor
+  it does not know gets no video (exit 78), and `build_firmware.sh` refuses a stock APP whose sensor is not in the table.
+  The indoor camera is unchanged: the same ISP and encoder payloads, byte for byte (`tests/video_apply_test.sh`).
+- The model registry `kit/models/` (format 2: adds the stock APP's md5 and the stock firmware version) is the only list
+  of known stock firmware: `installer/make-card.sh` and `installer/build-card.py` read it instead of digests of their own.
+  An install card writes only over the stock firmware of the model its backup came from, and `make-card.sh` asks for
+  `--i-understand-untested` for any record that is not validated. `build-card.py --indoor2-stock` is gone.
+- `kit/make_kit.sh` always needs `--model ID`.
 - Builds are reproducible: the same commit gives byte-identical programs, kits and camera images (for the same stock
   firmware), whoever builds it and wherever. The build number is now the commit count and every timestamp is the
   commit time (or `SOURCE_DATE_EPOCH`); `tools/ci/repro_check.sh` proves it and runs in CI
