@@ -9,14 +9,15 @@
 #include "ak_ioctls.h"
 #include "isp.h"
 #include "isp_blocks.h"
+#include "sensor.h"
 
 /* -------------------------------------------------------------------------
- * ISP sensor init — parse /tmp/sensor_isp.conf, program GC20C3 via I2C
+ * ISP sensor init — parse /tmp/sensor_isp.conf, program the sensor (sensor.h) via I2C
  *
  * Two-step init:
  *  Step A — Sensor register table: parse the conf file, extract the sensor
  *            section, send ioctl 0x40085301 to /dev/v4l-subdev0.
- *            Without this the GC20C3 won't produce frames.
+ *            Without this the sensor won't produce frames.
  *
  *  Step B — ISP image pipeline (24 modules, 0x00..0x17): implemented in
  *            isp_pipeline_init() below. Called after this function.
@@ -70,7 +71,7 @@ int isp_load_sensor_conf(void)
     };
     ret = ioctl(g_subdev, ISP_SENSOR_INIT_IOCTL, &conf);
     if (ret < 0) perror("ISP_SENSOR_INIT_IOCTL");
-    else printf("[ak_rtsp] GC20C3 sensor programmed: %u regs\n", conf.reg_count);
+    else printf("[ak_rtsp] %s sensor programmed: %u regs\n", sensor()->name, conf.reg_count);
 
 out:
     free(reg_table);

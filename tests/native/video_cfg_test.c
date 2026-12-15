@@ -47,7 +47,7 @@ int main(int argc, char **argv)
     printf("defaults\n");
     video_cfg_defaults(&c);
     CHECK(c.bitrate == 1536 && c.fps == 15 && c.gop_s == 2, "defaults are 1536 kbps, 15 fps, 2 s");
-    CHECK(video_fps() == 15 && video_kbps() == 1536 && video_gop_frames() == 30 && video_day_vts() == 2284,
+    CHECK(video_fps() == 15 && video_kbps() == 1536 && video_gop_frames() == 30 && video_day_timing()->vts == 2284,
           "active settings before any load are the old constants (30 frame GOP, VTS 2284)");
     CHECK(video_cfg_read(&c) == 1 && c.bitrate == 1536, "absent file: 1 and defaults");
     video_cfg_load();
@@ -158,7 +158,7 @@ int main(int argc, char **argv)
     printf("apply at start\n");
     video_cfg_reset_for_test();
     video_cfg_load();
-    CHECK(video_kbps() == 800 && video_fps() == 10 && video_gop_frames() == 30 && video_day_vts() == 3426,
+    CHECK(video_kbps() == 800 && video_fps() == 10 && video_gop_frames() == 30 && video_day_timing()->vts == 3426,
           "load: 800 kbps, 10 fps, GOP 3 s = 30 frames, VTS 3426");
     CHECK(video_ctl_get("video.cfg_pending", line, sizeof(line)) == 0 && !strcmp(line, "video.cfg_pending=0"), "nothing pending once loaded");
     CHECK(video_ctl_set("video.fps_cfg", "15", msg, sizeof(msg)) == 0 && strstr(msg, "restart to apply"), "a later SET is pending again");
@@ -194,7 +194,7 @@ int main(int argc, char **argv)
             fclose(f);
             video_cfg_reset_for_test();
             video_cfg_load();
-            CHECK(video_fps() == pairs[i].fps && video_day_vts() == pairs[i].vts && video_gop_frames() == 4 * pairs[i].fps,
+            CHECK(video_fps() == pairs[i].fps && video_day_timing()->vts == pairs[i].vts && video_gop_frames() == 4 * pairs[i].fps,
                   "load: fps, day VTS and GOP frames follow the configured rate");
         }
         unlink(VIDEO_CFG_PATH);

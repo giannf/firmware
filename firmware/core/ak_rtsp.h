@@ -25,23 +25,9 @@
 /* -------------------------------------------------------------------------
  * Main channel encoding parameters (from _ht_hw_settings.ini / boot log)
  * ------------------------------------------------------------------------- */
-#ifdef AK_BOARD_AV100
-/* LSC 3225730: SC431AI, 2560x1440 MIPI (stock tuning 216-15fps-mo.conf). Level 5.0 covers 14400 MB/frame. */
-#define ENC_WIDTH       2560
-#define ENC_HEIGHT      1440
-#define ENC_LEVEL       50
-#else
-#define ENC_WIDTH       1920
-#define ENC_HEIGHT      1080
-#define ENC_LEVEL       40
-#endif
-#define ENC_FPS         15
+/* Resolution, H.264 level, default bitrate and frame timings are the sensor's: sensor.h. */
+#define ENC_FPS         15       /* the default frame rate: the first day rate of every sensor */
 #define ENC_GOP         30
-#ifdef AK_BOARD_AV100
-#define ENC_KBPS        2048     /* VBR+ max_kbps for 2560x1440 (first guess; no stock value read yet) */
-#else
-#define ENC_KBPS        1536     /* VBR+ max_kbps sent to CREATE_ENC (stock _ht_hw_settings.ini value) */
-#endif
 #define ENC_VENC_SIZE   777600   /* bitstream ring size observed in boot log */
 #define ENC_RING_SIZE   4120384  /* H.264 1080p ring pool size from boot log */
 

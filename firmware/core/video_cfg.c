@@ -9,19 +9,31 @@
 
 #include "video_cfg.h"
 
-static video_cfg_t g_active = { .bitrate = ENC_KBPS, .fps = ENC_FPS, .gop_s = VIDEO_GOP_S_DEF, .flip = 0, .mirror = 0 };
+/* The defaults depend on the sensor, which main detects before anything reads these: the active settings are filled
+ * with them at first use. */
+static video_cfg_t g_active;
+static int g_active_set;
 static int g_loaded;
 
 void video_cfg_defaults(video_cfg_t *c)
 {
-    c->bitrate = ENC_KBPS;
+    c->bitrate = sensor()->kbps_default;
     c->fps = ENC_FPS;
     c->gop_s = VIDEO_GOP_S_DEF;
-    c->flip = 0;
-    c->mirror = 0;
+    c->flip = sensor()->upside_down;
+    c->mirror = sensor()->upside_down;
 }
 
-int video_cfg_fps_ok(long fps) { return fps == 10 || fps == 15 || fps == 20 || fps == 25; }
+static video_cfg_t *active(void)
+{
+    if (!g_active_set) {
+        video_cfg_defaults(&g_active);
+        g_active_set = 1;
+    }
+    return &g_active;
+}
+
+int video_cfg_fps_ok(long fps) { return fps >= VIDEO_FPS_LOW && fps <= VIDEO_FPS_HIGH && sensor_day_timing((int)fps); }
 
 int video_cfg_num(const char *s, long *out)
 {
@@ -128,30 +140,28 @@ void video_cfg_load(void)
 {
     if (g_loaded) return;
     g_loaded = 1;
-    video_cfg_t c;
+    video_cfg_t c, d;
     video_cfg_read(&c);
+    video_cfg_defaults(&d);
     g_active = c;
+    g_active_set = 1;
     printf("[video] settings: bitrate=%d kbps fps=%d gop=%d s (%d frames)%s\n", g_active.bitrate, g_active.fps,
            g_active.gop_s, g_active.gop_s * g_active.fps,
-           (g_active.bitrate == ENC_KBPS && g_active.fps == ENC_FPS && g_active.gop_s == VIDEO_GOP_S_DEF) ? " (defaults)" : "");
+           (g_active.bitrate == d.bitrate && g_active.fps == d.fps && g_active.gop_s == d.gop_s) ? " (defaults)" : "");
 }
 
-const video_cfg_t *video_cfg_active(void) { return &g_active; }
-int video_fps(void) { return g_active.fps; }
-int video_kbps(void) { return g_active.bitrate; }
-int video_gop_frames(void) { return g_active.gop_s * g_active.fps; }
-int video_day_vts(void)
+const video_cfg_t *video_cfg_active(void) { return active(); }
+int video_fps(void) { return active()->fps; }
+int video_kbps(void) { return active()->bitrate; }
+int video_gop_frames(void) { return active()->gop_s * active()->fps; }
+const sensor_timing_t *video_day_timing(void)
 {
-    switch (g_active.fps) { /* 34260 / fps; 10 and 15 are the stock values */
-    case 10: return 3426;
-    case 20: return 1713;
-    case 25: return 1370;
-    default: return 2284;
-    }
+    const sensor_timing_t *t = sensor_day_timing(active()->fps);
+    return t ? t : &sensor()->day[0]; /* the fps was checked against this sensor: only a test can get here */
 }
 
 void video_cfg_reset_for_test(void)
 {
     g_loaded = 0;
-    video_cfg_defaults(&g_active);
+    g_active_set = 0;
 }

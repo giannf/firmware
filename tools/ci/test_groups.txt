@@ -65,6 +65,7 @@ native rtsp_idle_test.sh
 native rtsp_in_test.sh
 native rtsp_sdp_test.sh
 lint scrub_test.sh
+native sensor_test.sh
 shell stock_capture_pack_test.sh
 shell stock_capture_parse_test.sh
 shell stock_capture_script_test.sh

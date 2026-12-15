@@ -107,6 +107,7 @@ SRCS    = main.c \
           klog.c \
           klog_run.c \
           isp_tune.c \
+          sensor.c \
           video_cfg.c \
           video_ctl.c \
           ctl_gate.c \

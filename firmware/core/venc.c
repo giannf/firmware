@@ -9,6 +9,7 @@
 
 #include "ak_rtsp.h"
 #include "video_cfg.h"
+#include "sensor.h"
 #include "ak_ioctls.h"
 #include "venc.h"
 #include "imgq.h"
@@ -110,8 +111,8 @@ static uint32_t venc_query_ring_pool_size(void)
 
     buf[0] = H264_PROFILE_IDC_MAIN;          /* profile_idc = Main */
     buf[1] = 1;                               /* chroma_mode = YUV420 */
-    ((uint16_t *)buf)[4] = ENC_WIDTH;         /* width  */
-    ((uint16_t *)buf)[5] = ENC_HEIGHT;        /* height */
+    ((uint16_t *)buf)[4] = (uint16_t)sensor()->width;  /* width  */
+    ((uint16_t *)buf)[5] = (uint16_t)sensor()->height; /* height */
     ((uint16_t *)buf)[6] = 60;                /* max_fps = 60 */
     ((uint16_t *)buf)[7] = 0;                 /* smart_mode = 0 */
     ((uint8_t  *)buf)[28] = 1;               /* hardcoded 1 */
@@ -220,8 +221,8 @@ int venc_create_encoder(void)
     req.chn_id               = 0;
     req.enc.codec_type_code  = H264_PROFILE_IDC_MAIN;
     req.enc.chroma_mode      = 1;    /* CHROMA_4_2_0 */
-    req.enc.width            = ENC_WIDTH;
-    req.enc.height           = ENC_HEIGHT;
+    req.enc.width            = sensor()->width;
+    req.enc.height           = sensor()->height;
     /* CORRECTED (2026-07-04, isp_hook.c CREATE_ENC byte-exact capture —
      * ExtractedData/isp_hook_n.log, "CREATE_ENC #1 chn_id=0"): stock uses
      * VENC_RC_VBRP (5), NOT VENC_RC_AVBR (0). This was the actual root cause
@@ -241,7 +242,7 @@ int venc_create_encoder(void)
     req.enc.fps              = (uint16_t)video_fps();
     req.enc.goplen           = video_gop_frames();
     req.enc.max_fps          = 0;    /* stock sends 0 for both channels (isp_hook_n.log) */
-    req.enc.enc_level        = ENC_LEVEL; /* H.264 level*10: 4.0 for 1080p, 5.0 for 1440p (AV100) */
+    req.enc.enc_level        = sensor()->h264_level; /* H.264 level*10: 4.0 for 1080p, 5.0 for 1440p (AV100) */
     req.enc.qp_or_kbps       = 28;   /* VBR+: minqp (stock isp_hook_n.log capture) */
     req.enc.qp2              = 43;   /* VBR+: maxqp */
     req.enc.max_kbps_vbrp    = video_kbps(); /* VBR+: max_kbps */
@@ -379,8 +380,8 @@ int venc_bind_vi(void)
     memset(&bind, 0, sizeof(bind));
     bind.venc_chn_id   = 0;
     bind.vi_chn_packed = 0;  /* (dev_idx=0 << 8) | vi_chn=0 */
-    bind.param0        = ENC_WIDTH;
-    bind.param1        = ENC_HEIGHT;
+    bind.param0        = sensor()->width;
+    bind.param1        = sensor()->height;
     bind.encode_mode   = 1;  /* kernel mode */
 
     printf("[ak_rtsp] calling BIND_VI_CHN...\n");

@@ -43,7 +43,7 @@ typedef struct {
 static night_tuning_t defaults(void)
 {
     night_tuning_t t = {
-        .trigger_hw_exp = NIGHT_DEF_TRIGGER_HW_EXP, .gain_pct = NIGHT_DEF_GAIN_PCT,
+        .trigger_hw_exp = 15500 /* GC20C3, sensor.h */, .gain_pct = NIGHT_DEF_GAIN_PCT,
         .day_hw_exp = NIGHT_DEF_DAY_HW_EXP, .confirm_samples = NIGHT_DEF_CONFIRM_SAMPLES,
         .day_confirm_samples = NIGHT_DEF_DAY_CONFIRM, .lock_ms = NIGHT_DEF_LOCK_MS,
         .min_night_ms = NIGHT_DEF_MIN_NIGHT_MS, .probe_ms = NIGHT_DEF_PROBE_MS,

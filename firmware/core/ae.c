@@ -5,12 +5,13 @@
 #include <unistd.h>
 
 #include "ak_ioctls.h"
-#include "ak_rtsp.h"   /* ENC_WIDTH / ENC_HEIGHT */
+#include "ak_rtsp.h"
 #include "isp.h"
 #include "ae.h"
 #include "control.h"
 #include "swdog.h"
 #include "video_cfg.h"
+#include "sensor.h"
 #include "imgq.h"
 
 /* -------------------------------------------------------------------------
@@ -228,14 +229,15 @@ int ae_init_isp_params(void)
         printf("[ae] SET_WB OK\n");
     }
 
-    /* Frame timing — tells ISP AE the sensor's VTS (2284 lines per frame at 15 fps, 34260 / fps in general).
-     * This is the DAY config; night.c reconfigures to {10fps, vts=3426}
-     * when it engages night mode (values seen in an isp_hook capture of
-     * the stock firmware). */
-    const uint32_t cfg_fps = (uint32_t)video_fps(); /* 15 unless /etc/config/openlsc/video says 10, 20 or 25 (video_cfg.h) */
-    uint32_t frame_rate[4] = {cfg_fps, (uint32_t)video_day_vts(), 8, cfg_fps};
+    /* Frame timing — tells ISP AE the sensor's VTS (GC20C3: 2284 lines per frame at 15 fps, 34260 / fps in
+     * general). This is the DAY config of the sensor (sensor.h); night.c reconfigures to its night timing
+     * (GC20C3: {10fps, vts=3426}) when it engages night mode (values seen in an isp_hook capture of the stock
+     * firmware). */
+    const sensor_timing_t *day = video_day_timing(); /* 15 fps unless /etc/config/openlsc/video says otherwise */
+    const uint32_t cfg_fps = (uint32_t)day->fps;
+    uint32_t frame_rate[4] = {cfg_fps, (uint32_t)day->vts, (uint32_t)day->arg, cfg_fps};
     if (isp_tunnel(ISP_INNER_SET_FRAME_RATE, frame_rate) == 0)
-        printf("[ae] SET_FRAME_RATE OK (%ufps, vts=%d)\n", cfg_fps, video_day_vts());
+        printf("[ae] SET_FRAME_RATE OK (%ufps, vts=%d)\n", cfg_fps, day->vts);
 
     uint32_t fps[4] = {cfg_fps, 0, 0, cfg_fps};
     if (isp_tunnel(ISP_INNER_SET_SENSOR_FPS, fps) == 0)
@@ -246,7 +248,7 @@ int ae_init_isp_params(void)
     isp_reapply_awb_ex();
 
     /* 3D NR reference frame dimensions */
-    uint32_t nr_ref[2] = {ENC_WIDTH, ENC_HEIGHT};
+    uint32_t nr_ref[2] = {(uint32_t)sensor()->width, (uint32_t)sensor()->height};
     if (isp_tunnel(ISP_INNER_3D_NR_REF, nr_ref) == 0)
         printf("[ae] 3D_NR_REF OK\n");
 

@@ -14,6 +14,7 @@
 #include "ae.h"
 #include "night.h"
 #include "night_logic.h"
+#include "sensor.h"
 #include "orient.h"
 #include "md.h"
 #include "imgq.h"
@@ -43,9 +44,8 @@
  * AK_ISP_set_frame_rate({15,2284,8,15} day <-> {10,3426,8,10} night) all change together.
  * ------------------------------------------------------------------------- */
 
-/* The day frame rate and VTS come from video_cfg.h (15 / 2284 by default; 10, 20 or 25 when configured). Night is always 10 fps. */
-#define NIGHT_FPS          10
-#define NIGHT_VTS        3426
+/* The frame timings are the sensor's (sensor.h): by day the one of the configured frame rate (video_day_timing()),
+ * at night always sensor()->night (GC20C3: {15, 2284, 8} and {10, 3426, 8}). */
 
 #define POLL_US        (NL_POLL_MS * 1000)  /* 100 ms, matches stock's ht_night_mode_auto_th cadence */
 #define STALE_POLLS    10                   /* no new AE sample for 1 s (it ticks at 15 Hz): treat as no sample */
@@ -58,7 +58,7 @@ static int g_night_tid_started; /* set once pthread_create succeeded */
  * Guarded by g_night_lock below (unlike ae.c's g_tuning, which stays
  * lock-free). */
 static night_tuning_t g_tuning = {
-    .trigger_hw_exp      = NIGHT_DEF_TRIGGER_HW_EXP,
+    .trigger_hw_exp      = 0,  /* the sensor's, filled in at the first use (tuning_init_locked) */
     .gain_pct            = NIGHT_DEF_GAIN_PCT,
     .day_hw_exp          = NIGHT_DEF_DAY_HW_EXP,
     .confirm_samples     = NIGHT_DEF_CONFIRM_SAMPLES,
@@ -77,10 +77,21 @@ static unsigned        g_mode_generation = 0;
 static volatile int g_is_night = 0;  /* current actual state, boot = day */
 static char            g_logic_status[256] = "mode=day (monitor not started)";  /* night.logic, under g_night_lock */
 
+/* The default trigger is the sensor's (sensor.h), known once main has detected it, which is before any thread can
+ * get here. Under g_night_lock. */
+static int g_tuning_init;
+static void tuning_init_locked(void)
+{
+    if (g_tuning_init) return;
+    g_tuning.trigger_hw_exp = sensor()->night_trigger_hw_exp;
+    g_tuning_init = 1;
+}
+
 static unsigned night_get_snapshot(night_tuning_t *out)
 {
     unsigned generation;
     pthread_mutex_lock(&g_night_lock);
+    tuning_init_locked();
     *out = g_tuning;
     generation = g_mode_generation;
     pthread_mutex_unlock(&g_night_lock);
@@ -99,6 +110,7 @@ int night_set_tuning(const night_tuning_t *in)
 {
     int changed;
     pthread_mutex_lock(&g_night_lock);
+    tuning_init_locked();
     changed = g_tuning.override != in->override;
     if (changed)
         ++g_mode_generation;
@@ -114,11 +126,11 @@ int night_set_tuning(const night_tuning_t *in)
 }
 int  night_is_night(void) { return g_is_night; }
 
-static void set_frame_rate(int fps, int vts)
+static void set_frame_rate(const sensor_timing_t *ft)
 {
-    uint32_t frame_rate[4] = { (uint32_t)fps, (uint32_t)vts, 8, (uint32_t)fps };
+    uint32_t frame_rate[4] = { (uint32_t)ft->fps, (uint32_t)ft->vts, (uint32_t)ft->arg, (uint32_t)ft->fps };
     isp_tunnel(ISP_INNER_SET_FRAME_RATE, frame_rate);
-    uint32_t sensor_fps[4] = { (uint32_t)fps, 0, 0, (uint32_t)fps };
+    uint32_t sensor_fps[4] = { (uint32_t)ft->fps, 0, 0, (uint32_t)ft->fps };
     isp_tunnel(ISP_INNER_SET_SENSOR_FPS, sensor_fps);
 
     /* SET_FRAME_RATE appears to reset the exposure attr's dead-band/speed
@@ -144,7 +156,7 @@ static void switch_to_night_locked(void)
 {
     md_pause(MD_PAUSE_SWITCH_MS); /* the filter, the LEDs and the ISP reload: none of it is movement */
     ircut_switch(1);
-    set_frame_rate(NIGHT_FPS, NIGHT_VTS);
+    set_frame_rate(&sensor()->night);
     /* Full night ISP calibration (2026-07-05) — replaces the old
      * isp_set_wb_manual(256,256,256)-only approach. That was a reasonable
      * guess before this was found, but it actively fights the real night
@@ -184,7 +196,7 @@ static void switch_to_day_locked(void)
 {
     md_pause(MD_PAUSE_SWITCH_MS); /* the filter, the LEDs and the ISP reload: none of it is movement */
     ircut_switch(0);
-    set_frame_rate(video_fps(), video_day_vts());
+    set_frame_rate(video_day_timing());
     /* Restore the day ISP calibration (see switch_to_night()'s comment) —
      * replaces the old isp_set_wb_manual(460,256,504)-only restore. */
     if (isp_pipeline_init() != 0) {
@@ -453,6 +465,7 @@ int night_start(void)
      * (a forced mode never flips at boot). Skipped if a SET already changed the mode. */
     night_override_t saved;
     pthread_mutex_lock(&g_night_lock);
+    tuning_init_locked();
     if (g_mode_generation == 0 && night_mode_load(NIGHT_CONF_FILE, &saved)) {
         g_tuning.override = saved;
         printf("[night] saved mode: %s\n", saved == NIGHT_MODE_FORCE_DAY ? "day" : "night");

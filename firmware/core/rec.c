@@ -24,6 +24,7 @@
 #include "g711.h"
 #include "md.h"
 #include "rec_logic.h"
+#include "sensor.h"
 #include "rtp_clock.h"
 #include "timesync.h"
 
@@ -403,8 +404,8 @@ static int clip_open(void)
     g_hdr.mono_us = rtp_mono_us();
     g_hdr.flags = strcmp(timesync_source(), "none") ? REC_F_CLOCK : 0;
     g_hdr.boot_id = g_boot_id;
-    g_hdr.width = ENC_WIDTH;
-    g_hdr.height = ENC_HEIGHT;
+    g_hdr.width = (uint16_t)sensor()->width;
+    g_hdr.height = (uint16_t)sensor()->height;
     uint8_t hb[REC_HDR_LEN];
     rec_hdr_encode(&g_hdr, hb);
     if (write(fd, hb, sizeof(hb)) != (ssize_t)sizeof(hb)) {

@@ -7,6 +7,7 @@
 
 #include "ak_rtsp.h"
 #include "ak_ioctls.h"
+#include "sensor.h"
 #include "vi.h"
 
 /* -------------------------------------------------------------------------
@@ -52,23 +53,13 @@
 #define TD_WIDTH    320
 #define TD_HEIGHT   180
 
-/* Page-aligned NV12 frame sizes (confirmed from strace QUERYBUF output) */
-#ifdef AK_BOARD_AV100
-#define MAIN_BUF_SIZE  ((ENC_WIDTH * ENC_HEIGHT * 3 / 2 + 4095) / 4096 * 4096)
-/* The AV100 VI driver (camera_calc_block_num) divides one frame (W*H*3/2, whatever buffer size is set)
- * into slice_num slices and fails STREAMON with EINVAL ("buf too small") when block_num > that count.
- * Seen on hardware 2026-11-27 with block_num 4 and a 4/3-frame buffer. So block_num = slice_num here. */
-#define MAIN_BLOCK_NUM 3
-#else
-#define MAIN_BUF_SIZE  3112960
-#define MAIN_BLOCK_NUM 4
-#endif
+/* Page-aligned NV12 frame sizes (confirmed from strace QUERYBUF output). The main channel's come from the sensor
+ * (sensor.h): sensor_frame_buf_size() is 3112960 for 1920x1080, and sensor()->main_block_num its block count. */
 #define SUB_BUF_SIZE   348160
 #define TD_BUF_SIZE    90112
 
 /* Exact NV12 pixel sizes (width*height*3/2) — used in QBUF.length field.
- * strace shows QBUF uses exact size, NOT the page-aligned buf_size. */
-#define MAIN_FRAME_BYTES  (ENC_WIDTH * ENC_HEIGHT * 3 / 2)
+ * strace shows QBUF uses exact size, NOT the page-aligned buf_size. Main: sensor_frame_bytes(). */
 #define SUB_FRAME_BYTES   (SUB_WIDTH * SUB_HEIGHT * 3 / 2)
 #define TD_FRAME_BYTES    (TD_WIDTH  * TD_HEIGHT  * 3 / 2)
 
@@ -99,8 +90,8 @@ static int setup_channel_attrs(int fd, int is_main)
         pres.flag      = 1;
         pres.inner_cmd = VI_INNER_CHN_PRES;
         pres.value     = 0;
-        pres.width     = ENC_WIDTH;
-        pres.height    = ENC_HEIGHT;
+        pres.width     = sensor()->width;
+        pres.height    = sensor()->height;
         if (ioctl(fd, VI_IOCTL_TUNNEL, &pres) < 0) {
             perror("VI 0x101 (CHN_PRES)"); return -1;
         }
@@ -119,7 +110,7 @@ static int setup_channel_attrs(int fd, int is_main)
         }
 
         memset(&cmd, 0, sizeof(cmd));
-        cmd.flag = 1; cmd.inner_cmd = VI_INNER_BLOCK_NUM; cmd.value = MAIN_BLOCK_NUM;
+        cmd.flag = 1; cmd.inner_cmd = VI_INNER_BLOCK_NUM; cmd.value = sensor()->main_block_num;
         if (ioctl(fd, VI_IOCTL_TUNNEL, &cmd) < 0) {
             perror("VI block_num"); return -1;
         }
@@ -131,26 +122,26 @@ static int setup_channel_attrs(int fd, int is_main)
 
         memset(&crop, 0, sizeof(crop));
         crop.flag = 1; crop.left = 0; crop.top = 0;
-        crop.width = ENC_WIDTH; crop.height = ENC_HEIGHT;
+        crop.width = sensor()->width; crop.height = sensor()->height;
         if (ioctl(fd, VI_IOCTL_S_CROP, &crop) < 0) {
             perror("VI S_CROP (main)"); return -1;
         }
 
         memset(&fmt, 0, sizeof(fmt));
-        fmt.flag = 1; fmt.width = ENC_WIDTH; fmt.height = ENC_HEIGHT;
+        fmt.flag = 1; fmt.width = sensor()->width; fmt.height = sensor()->height;
         fmt.pixelformat = VI_PIXFMT_NV12; fmt.field = 4;
         if (ioctl(fd, VI_IOCTL_S_FMT, &fmt) < 0) {
             perror("VI S_FMT (main)"); return -1;
         }
 
         memset(&cmd, 0, sizeof(cmd));
-        cmd.flag = 1; cmd.inner_cmd = VI_INNER_BUF_SIZE; cmd.value = MAIN_BUF_SIZE;
+        cmd.flag = 1; cmd.inner_cmd = VI_INNER_BUF_SIZE; cmd.value = sensor_frame_buf_size();
         if (ioctl(fd, VI_IOCTL_TUNNEL, &cmd) < 0) {
             perror("VI buf_size (main)"); return -1;
         }
 
-        printf("[ak_rtsp] VI main: mode=SLICE s=3 b=%d crop=%ux%u fmt=%ux%u buf=%u\n", MAIN_BLOCK_NUM,
-               ENC_WIDTH, ENC_HEIGHT, ENC_WIDTH, ENC_HEIGHT, (unsigned)MAIN_BUF_SIZE);
+        printf("[ak_rtsp] VI main: mode=SLICE s=3 b=%d crop=%ux%u fmt=%ux%u buf=%u\n", sensor()->main_block_num,
+               sensor()->width, sensor()->height, sensor()->width, sensor()->height, (unsigned)sensor_frame_buf_size());
 
     } else if (fd == g_vid_sub) {
         /* --- Sub channel: done_mode=FRAME, CROPCAP, S_CROP full, S_FMT 640x360 --- */
@@ -164,7 +155,7 @@ static int setup_channel_attrs(int fd, int is_main)
 
         memset(&crop, 0, sizeof(crop));
         crop.flag = 1; crop.left = 0; crop.top = 0;
-        crop.width = ENC_WIDTH; crop.height = ENC_HEIGHT;  /* full sensor */
+        crop.width = sensor()->width; crop.height = sensor()->height;  /* full sensor */
         if (ioctl(fd, VI_IOCTL_S_CROP, &crop) < 0) {
             perror("VI S_CROP (sub)"); return -1;
         }
@@ -183,7 +174,7 @@ static int setup_channel_attrs(int fd, int is_main)
         }
 
         printf("[ak_rtsp] VI sub:  mode=FRAME crop=%ux%u fmt=%ux%u buf=%u\n",
-               ENC_WIDTH, ENC_HEIGHT, SUB_WIDTH, SUB_HEIGHT, SUB_BUF_SIZE);
+               sensor()->width, sensor()->height, SUB_WIDTH, SUB_HEIGHT, SUB_BUF_SIZE);
 
     } else {
         /* --- TD channel: done_mode=FRAME, CROPCAP, S_CROP full, S_FMT 320x180 --- */
@@ -197,7 +188,7 @@ static int setup_channel_attrs(int fd, int is_main)
 
         memset(&crop, 0, sizeof(crop));
         crop.flag = 1; crop.left = 0; crop.top = 0;
-        crop.width = ENC_WIDTH; crop.height = ENC_HEIGHT;  /* full sensor */
+        crop.width = sensor()->width; crop.height = sensor()->height;  /* full sensor */
         if (ioctl(fd, VI_IOCTL_S_CROP, &crop) < 0) {
             perror("VI S_CROP (TD)"); return -1;
         }
@@ -216,7 +207,7 @@ static int setup_channel_attrs(int fd, int is_main)
         }
 
         printf("[ak_rtsp] VI TD:   mode=FRAME crop=%ux%u fmt=%ux%u buf=%u\n",
-               ENC_WIDTH, ENC_HEIGHT, TD_WIDTH, TD_HEIGHT, TD_BUF_SIZE);
+               sensor()->width, sensor()->height, TD_WIDTH, TD_HEIGHT, TD_BUF_SIZE);
     }
 
     return 0;
@@ -401,7 +392,7 @@ int vi_start_capture(void)
     /* Allocate + queue buffers for all three channels (REQBUFS/QUERYBUF/QBUF) */
     if (setup_channel_bufs(g_vid_main, VI_BUF_COUNT,
                             g_vi_bufs, g_vi_buf_sizes, NULL,
-                            MAIN_FRAME_BYTES, "Main") < 0) return -1;
+                            sensor_frame_bytes(), "Main") < 0) return -1;
 
     if (setup_channel_bufs(g_vid_sub, VI_SUB_BUF_COUNT,
                             g_vi_sub_bufs, g_vi_sub_buf_sizes, g_vi_sub_mmap_offsets,

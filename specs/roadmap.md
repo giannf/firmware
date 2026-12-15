@@ -58,7 +58,7 @@ Never seen on a camera (see `docs/testing-status.md` and `docs/hardware-test-che
 
 | Pri | Item | Note |
 |---|---|---|
-| P2 | Sub-stream and extra resolutions | The encoder, ISP crop and DMA pool are sized for 1920x1080 only |
+| P2 | Sub-stream and extra resolutions | The main stream is the full sensor (`firmware/core/sensor.h`); no sub-stream is encoded. The VENC bitstream ring and the encoder pool fallback are the 1080p stock sizes |
 | P2 | Mirror and flip | The ISP flip ioctl number is known; its payload and the sensor register sequence are not |
 | P2 | More than one RTSP viewer | One client at a time by design (go2rtc restreams) |
 | P1 | Camera web interface | Planned: HTTPS, an admin password, everyday settings, and uploading a signed update. Not built |

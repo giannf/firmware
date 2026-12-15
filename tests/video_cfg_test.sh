@@ -12,5 +12,5 @@ SRC=$REPO/firmware/core
 
 "$CC" -std=gnu99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$SRC" "-DVIDEO_CFG_PATH=\"$WORK/video\"" -o "$WORK/video_cfg_test" \
-    "$REPO/tests/native/video_cfg_test.c" "$SRC/video_cfg.c" "$SRC/video_ctl.c" "$SRC/cfg_file.c" -pthread
+    "$REPO/tests/native/video_cfg_test.c" "$SRC/video_cfg.c" "$SRC/sensor.c" "$SRC/video_ctl.c" "$SRC/cfg_file.c" -pthread
 "$WORK/video_cfg_test" "$WORK"

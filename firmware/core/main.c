@@ -15,6 +15,7 @@
 
 #include "ak_rtsp.h"
 #include "video_cfg.h"
+#include "sensor.h"
 #include "ak_ioctls.h"
 #include "isp.h"
 #include "ircut.h"
@@ -173,8 +174,8 @@ static void close_devices(void)
  *
  * Prerequisites:
  *   Kernel modules loaded by sensor_driver.sh on normal boot:
- *     ak_isp.ko, sensor_gc20c3.ko, ak_venc_adapter.ko, ak_venc_bridge.ko
- *   /tmp/sensor_isp.conf must exist (sensor_driver.sh copies isp_gc20c3.conf).
+ *     ak_isp.ko, sensor_<name>.ko (gc20c3 on the indoor camera; sensor.h), ak_venc_adapter.ko, ak_venc_bridge.ko
+ *   /tmp/sensor_isp.conf must exist (sensor_driver.sh copies isp_<name>.conf).
  *
  * Test procedure (from SD card):
  *   sh /mnt/start_rtsp.sh
@@ -189,7 +190,8 @@ static void close_devices(void)
  * Init sequence:
  *   venc_reset_stale_channel  — clear any state left by a killed anyka_ipc
  *   open_isp_vi_devices       — open ISP + VI fds (VENC must NOT be open yet)
- *   isp_load_sensor_conf      — program GC20C3 I2C registers
+ *   sensor_detect             — which sensor the stock boot loaded (sensor.h)
+ *   isp_load_sensor_conf      — program the sensor's I2C registers
  *   isp_pipeline_init         — program 24 ISP image-pipeline modules
  *   vi_set_channel_attr       — set done_mode/slice/crop/res/buf_size BEFORE REQBUFS
  *   vi_start_capture          — STREAMOFF(stale) → REQBUFS → QUERYBUF → QBUF →
@@ -253,6 +255,10 @@ int main(int argc, char **argv)
     if (argc >= 3 && strcmp(argv[1], "ctl") == 0)
         return ctl_client_run(8091, argc - 2, argv + 2, stdout);
 
+    /* Before any thread exists, the 8091 one included: the sensor decides the resolution, the frame timings and some
+     * defaults (sensor.h). An unknown sensor gets no video; the wrapper starts again with its backoff (exit 78). */
+    if (sensor_detect() != 0) return 78;
+
     /* Before any thread exists: the credentials state (htdigest db + failure limiter) and the plain-credential
      * store are process-wide, so both are set up once, here. */
     rtsp_auth_shared_init();
@@ -269,7 +275,7 @@ int main(int argc, char **argv)
         struct timespec t0;
         clock_gettime(CLOCK_MONOTONIC, &t0);
         printf("[ak_rtsp] board AV100 (LSC 3225730): %dx%d level %d, RTSP port %d, IR-cut/IR LED on 65/66 + 2/48, speaker amp GPIO 37/98; "
-               "started at uptime %ld.%03ld s\n", ENC_WIDTH, ENC_HEIGHT, ENC_LEVEL, RTSP_SERVER_PORT,
+               "started at uptime %ld.%03ld s\n", sensor()->width, sensor()->height, sensor()->h264_level, RTSP_SERVER_PORT,
                (long)t0.tv_sec, t0.tv_nsec / 1000000);
     }
     /* The AIC resets the SoC ~5 s after the last OSLINK heartbeat: start the link before anything can block. A timer

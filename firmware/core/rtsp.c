@@ -22,6 +22,7 @@
 
 #include "ak_rtsp.h"
 #include "video_cfg.h"
+#include "sensor.h"
 #include "ak_ioctls.h"
 #include "audio.h"
 #include "rtsp.h"
@@ -961,7 +962,7 @@ void drain_venc_ring(void)
         struct venc_stream_req req;
         memset(&req, 0, sizeof(req));
         req.chn_id = 0;
-        req.len    = venc_max_frame_size(ENC_WIDTH, ENC_HEIGHT);
+        req.len    = venc_max_frame_size(sensor()->width, sensor()->height);
 
         if (ioctl(g_chn0_fd, VENC_IOCTL_GET_STREAM, &req) != 0)
             return; /* nothing ready (EAGAIN) or transient error: wait again */
@@ -1005,7 +1006,7 @@ static int64_t ms_ts_now(void) { return rtp_mono_us() / 1000; }
 static int send_video_frame(Client *client)
 {
     struct venc_stream_req req;
-    int max_len = venc_max_frame_size(ENC_WIDTH, ENC_HEIGHT);
+    int max_len = venc_max_frame_size(sensor()->width, sensor()->height);
 
     memset(&req, 0, sizeof(req));
     req.chn_id = 0;

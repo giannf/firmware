@@ -1,18 +1,19 @@
 /* Saved video settings (specs/roadmap.md): bitrate cap, frame rate and GOP length, read once at start-up.
  *
  * File /etc/config/openlsc/video, mode 0600, written atomically, key=value lines (LF, a trailing CR is tolerated):
- *   bitrate=N   VBR+ ceiling in kbit/s, whole number VIDEO_KBPS_MIN..VIDEO_KBPS_MAX (default ENC_KBPS)
- *   fps=N       10, 15, 20 or 25 (default ENC_FPS). Only the pairs {fps, VTS} listed in video_day_vts() are allowed
- *               (VTS = 34260 / fps: 10 -> 3426, 15 -> 2284, 20 -> 1713, 25 -> 1370; checked on a real camera: exactly
- *               that frame rate over RTSP, no encoder error). The sensor frame rate is changed together with the
- *               encoder one, so the encoder never receives frames faster than it is told to expect. 30 fps (VTS
- *               1142) was tested and is refused: the picture was dark, grainy and nearly grey. A higher rate
+ *   bitrate=N   VBR+ ceiling in kbit/s, whole number VIDEO_KBPS_MIN..VIDEO_KBPS_MAX (default: the sensor's
+ *               kbps_default, sensor.h)
+ *   fps=N       one of the day frame rates of the sensor (sensor.h; default ENC_FPS, its first one). GC20C3: 10, 15,
+ *               20 or 25 (VTS = 34260 / fps: 10 -> 3426, 15 -> 2284, 20 -> 1713, 25 -> 1370; checked on a real
+ *               camera: exactly that frame rate over RTSP, no encoder error). The sensor frame rate is changed together
+ *               with the encoder one, so the encoder never receives frames faster than it is told to expect. 30 fps
+ *               (VTS 1142) was tested and is refused: the picture was dark, grainy and nearly grey. A higher rate
  *               shortens the longest exposure (frame time), so dim scenes get darker and night mode starts earlier;
- *               night mode itself always runs at 10 fps / VTS 3426 (night.c).
+ *               night mode itself always runs at the sensor's night timing (GC20C3: 10 fps / VTS 3426, night.c).
  *   gop=S       key frame interval in whole seconds, VIDEO_GOP_S_MIN..VIDEO_GOP_S_MAX (default 2 s: ENC_GOP frames
  *               at the default 15 fps). The encoder gets S * fps frames (S * 25 = 100 at most).
- *   flip=0|1    vertical flip, mirror=0|1 horizontal mirror (default 0; both = the picture turned by 180 degrees,
- *               for a camera mounted upside down). These two apply at once and need no restart (orient.h).
+ *   flip=0|1    vertical flip, mirror=0|1 horizontal mirror (default 0, or 1 for a sensor mounted upside down in
+ *               its camera; both = the picture turned by 180 degrees, for a camera mounted upside down). These two apply at once and need no restart (orient.h).
  * An absent file, or an absent key, means the compiled-in default: the behaviour is then exactly the one of a build
  * without this module. A bad line (unknown key, bad number, out of range) is skipped with one log line and its key
  * keeps the default; nothing else is affected.
@@ -20,12 +21,12 @@
  * The values are loaded once (video_cfg_load, first thing in main) and never change while ak_rtsp runs: the
  * encoder is created from them, and the SDP and the bitrate/GOP bookkeeping of rtsp.c report them. A change
  * of the file (8091 SET video.*_cfg) applies at the next start of ak_rtsp.
- * Not offered, on purpose (specs/roadmap.md): resolution (ISP crop, VI formats and the encoder DMA pool are sized for
- * 1920x1080 only). */
+ * Not offered, on purpose (specs/roadmap.md): resolution (the main stream is the full sensor, sensor.h). */
 #pragma once
 #include <stddef.h>
 
 #include "ak_rtsp.h"
+#include "sensor.h"
 
 #ifndef VIDEO_CFG_PATH /* tests point it elsewhere */
 #define VIDEO_CFG_PATH "/etc/config/openlsc/video"
@@ -34,8 +35,8 @@
 #define VIDEO_CFG_MAX 256
 #define VIDEO_KBPS_MIN 500
 #define VIDEO_KBPS_MAX 3000
-#define VIDEO_FPS_LOW 10
-#define VIDEO_FPS_HIGH 25 /* allowed: 10, 15, 20, 25 (30 is refused, see above) */
+#define VIDEO_FPS_LOW 10  /* bounds for every sensor's day rates (tests/native/sensor_test.c); the allowed values are */
+#define VIDEO_FPS_HIGH 25 /* the sensor's (sensor_day_timing); 30 is refused, see above */
 #define VIDEO_GOP_S_MIN 1
 #define VIDEO_GOP_S_MAX 4
 #define VIDEO_GOP_S_DEF (ENC_GOP / ENC_FPS)
@@ -48,9 +49,9 @@ typedef struct {
     int mirror; /* 0 or 1: left and right swapped */
 } video_cfg_t;
 
-/* Defaults (the compiled-in constants). */
+/* Defaults: the compiled-in constants and the sensor's (bitrate, flip and mirror). */
 void video_cfg_defaults(video_cfg_t *c);
-/* 1 when fps is one of the allowed values. */
+/* 1 when fps is one of the sensor's day frame rates. */
 int video_cfg_fps_ok(long fps);
 /* Strict parse of one number: whole decimal, no sign, no spaces. 0 and *out set, else -1. */
 int video_cfg_num(const char *s, long *out);
@@ -72,7 +73,7 @@ const video_cfg_t *video_cfg_active(void);
 int video_fps(void);
 int video_kbps(void);
 int video_gop_frames(void);
-/* Frame time VTS the ISP wants with the active (day) frame rate. */
-int video_day_vts(void);
+/* The sensor's day frame timing for the active frame rate (never NULL). */
+const sensor_timing_t *video_day_timing(void);
 /* TEST-ONLY: drop the loaded state so the next video_cfg_load reads again. */
 void video_cfg_reset_for_test(void);

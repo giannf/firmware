@@ -19,7 +19,7 @@ PATH=$PATH:/bin:/sbin:/usr/bin:/usr/sbin
 # A run of at least 10 minutes counts as stable and clears `count`. Delay before the next start, by
 # `count`: 1 -> 0 s (a one-off crash recovers at once), 2 -> 2 s, 3 -> 5 s, 4 -> 10 s, 5 and more -> 30 s.
 # The very first start (count 0) never waits and never forks anything. ak_rtsp exit code 70 = its own
-# software stall watchdog (swdog.h) fired. The /proc and /tmp prefixes are overridable for the host test.
+# software stall watchdog (swdog.h) fired; 78 = the image sensor the stock boot loaded is not one it knows (sensor.h). The /proc and /tmp prefixes are overridable for the host test.
 OPENLSC_ROOT=${OPENLSC_ROOT:-}
 OPENLSC_TMP=${OPENLSC_TMP_DIR:-$OPENLSC_ROOT/tmp}
 RESPAWN_FILE=$OPENLSC_TMP/openlsc_respawn
@@ -139,5 +139,6 @@ CRASH_TOTAL=$((CRASH_TOTAL + 1))
 echo "count=$CRASH_N total=$CRASH_TOTAL last_rc=$RET last_run=$RUN_S up=$UP" >"$RESPAWN_FILE.tmp" 2>/dev/null &&
     mv -f "$RESPAWN_FILE.tmp" "$RESPAWN_FILE"
 [ "$RET" = 70 ] && _why=" (software stall watchdog)"
+[ "$RET" = 78 ] && _why=" (the camera's image sensor is not supported by this build)"
 wlog "ak_rtsp exited with code $RET${_why} after ${RUN_S}s, short runs in a row: $CRASH_N, exits since boot: $CRASH_TOTAL"
 exit $RET

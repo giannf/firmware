@@ -14,5 +14,5 @@ trap 'rm -rf "$WORK"' EXIT
     -Wl,--wrap=open,--wrap=read,--wrap=ioctl \
     -I"$REPO/firmware/core" \
     -o "$WORK/audio_sup_test" \
-    "$REPO/tests/native/audio_sup_test.c" "$REPO/firmware/core/audio.c" "$REPO/firmware/core/rtp_clock.c" "$REPO/firmware/core/rec.c"
+    "$REPO/tests/native/audio_sup_test.c" "$REPO/firmware/core/audio.c" "$REPO/firmware/core/rtp_clock.c" "$REPO/firmware/core/rec.c" "$REPO/firmware/core/sensor.c"
 "$WORK/audio_sup_test" 2>"$WORK/err.txt" | grep -v '^\[ak_rtsp\]'
