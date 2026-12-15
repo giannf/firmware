@@ -24,16 +24,19 @@ head -c 5242880 /dev/urandom >"$W/in/stock.bin"
 head -c 5242880 /dev/urandom >"$W/in/other.bin"
 COMMON=(--setupd "$W/in/setupd" --hostapd "$W/in/hostapd")
 bc() { OPENLSC_TEST_INDOOR_STOCK=$W/in/stock.bin python3 -I "$BC" "$@"; }
-md5s=$(awk -F'"' '/^INDOOR2?_STOCK_APP_MD5 = / { print $2 }' "$BC")
-# has_stocks FACTS: both pinned stock APP digests are in STOCK_MD5, each with its label
+# The indoor model's stock APPs with both digests (kit/models/, format 2: app_md5 is field 9)
+md5s=$(grep -vE '^(#|[a-z_]+=|$)' "$REPO/kit/models/lsc-indoor-1080p-ak3918.txt" | awk -F'|' '$9 != "-" { print $9 }')
+# has_stocks FACTS: both registered stock APP digests (3215672.3 and .2) are in STOCK_MD5, each with its label
 has_stocks() {
     local m
     [ "$(echo "$md5s" | wc -w)" = 2 ] || return 1
     for m in $md5s; do
         awk -F= -v m="$m" '$1 == "STOCK_MD5" && (" " $2 " ") ~ (" " m " ") { f = 1 } END { exit !f }' "$1" &&
-            grep -q "^STOCK_$m=LSC 3215672" "$1" || return 1
+            grep -q "^STOCK_$m=LSC Smart Indoor 1080p 3215672.[23], 6.2802." "$1" || return 1
     done
 }
+# in_stocks FACTS FILE: FILE's md5 is in STOCK_MD5
+in_stocks() { awk -F= -v m="$(md5sum "$2" | cut -d' ' -f1)" '$1 == "STOCK_MD5" && (" " $2 " ") ~ (" " m " ") { f = 1 } END { exit !f }' "$1"; }
 
 echo "== backup card"
 mkdir "$W/b1"
@@ -41,7 +44,7 @@ check "--backup-only --dir builds" bc --dir "$W/b1" --backup-only "${COMMON[@]}"
 F=$W/b1/installer/payload/indoor/facts
 check "  indoor hook, maintenance flag, setupd, hostapd, scripts" bash -c "[ -f '$W/b1/hostapd' ] && [ -f '$W/b1/_ht_ap_mode.conf' ] && [ -f '$W/b1/OPENLSC_MAINTENANCE' ] && [ -f '$W/b1/installer/bin/setupd' ] && [ -f '$W/b1/installer/bin/hostapd' ] && [ -f '$W/b1/installer/scripts/backup-only.sh' ]"
 check "  facts: CARD=backup, both pinned stock digests, no image, no features" bash -c "grep -qx CARD=backup '$F' && ! grep -q '^IMAGE_MD5=' '$F' && grep -qx 'features=' '$F'"
-check "  facts: both pinned stock digests with their labels" has_stocks "$F"
+check "  facts: every registered stock digest with its label" has_stocks "$F"
 check "  no image, no flash_tool, no solar hook or payload" bash -c "[ ! -e '$W/b1/installer/payload/indoor/app.squashfs' ] && [ ! -e '$W/b1/installer/payload/indoor/flash_tool' ] && [ ! -e '$W/b1/test_shell' ] && [ ! -e '$W/b1/installer/payload/solar' ]"
 check "  SETUP.txt: backup only, the page, the network" bash -c "grep -q 'only makes a backup' '$W/b1/SETUP.txt' && grep -q 'http://172.14.10.1/' '$W/b1/SETUP.txt' && grep -q 'camera-setup-' '$W/b1/SETUP.txt'"
 check "  no *.bin anywhere on the card" bash -c "[ -z \"\$(find '$W/b1' -name '*.bin')\" ]"
@@ -65,6 +68,32 @@ check "  SETUP.txt: no solar address" bash -c "! grep -q 'solar camera' '$W/i1/S
 mkdir "$W/i2"
 if bc --dir "$W/i2" --indoor-only --indoor-stock "$W/in/other.bin" --indoor-build "$W/in/fw" --flash-tool "$W/in/flash_tool" "${COMMON[@]}" >"$W/i2.log" 2>&1; then ko "an unknown stock APP is refused"; else ok "an unknown stock APP is refused"; fi
 check "  message: not a known stock APP" grep -q 'not a known stock APP' "$W/i2.log"
+check "  install facts: the indoor model's registered stock APPs" has_stocks "$W/i1/installer/payload/indoor/facts"
+
+echo "== one model per card (kit/models/: a card writes only over the stock APPs of its backup's model)"
+# A second model in a copy of the registry, whose stock APP is other.bin.
+mkdir -p "$W/models"
+cp "$REPO/kit/models/lsc-indoor-1080p-ak3918.txt" "$W/models/"
+{
+    printf 'supported_hardware_format=2\nmodel=test-outdoor-2k-ak3918\n'
+    printf 'untested|Test Outdoor 2K (board X)|AK3918AV130|-|-|-|%s|-|%s|1.2.3\n' \
+        "$(sha256sum "$W/in/other.bin" | cut -d' ' -f1)" "$(md5sum "$W/in/other.bin" | cut -d' ' -f1)"
+} >"$W/models/test-outdoor-2k-ak3918.txt"
+bcm() { OPENLSC_TEST_MODELS_DIR=$W/models bc "$@"; }
+mkdir "$W/m1" "$W/m2" "$W/m3"
+check "a card from the second model's stock APP builds" bcm --dir "$W/m1" --indoor-only --indoor-stock "$W/in/other.bin" --indoor-build "$W/in/fw" --flash-tool "$W/in/flash_tool" "${COMMON[@]}"
+F=$W/m1/installer/payload/indoor/facts
+check "  it lists that model's stock APP, labelled, and nothing of the indoor model" bash -c "
+    grep -q '=Test Outdoor 2K, 1.2.3\$' '$F' && [ \"\$(sed -n 's/^STOCK_MD5=//p' '$F' | wc -w)\" = 1 ]"
+check "  the indoor stock APP is not in it" bash -c "! grep -q \"\$(md5sum '$W/in/stock.bin' | cut -d' ' -f1)\" '$F'"
+check "a card from the indoor stock APP builds with the same registry" bcm --dir "$W/m2" --indoor-only --indoor-stock "$W/in/stock.bin" --indoor-build "$W/in/fw" --flash-tool "$W/in/flash_tool" "${COMMON[@]}"
+check "  it does not list the second model's stock APP" bash -c "! grep -q \"\$(md5sum '$W/in/other.bin' | cut -d' ' -f1)\" '$W/m2/installer/payload/indoor/facts'"
+check "a backup card lists the stock APPs of every model" bcm --dir "$W/m3" --backup-only "${COMMON[@]}"
+check "  both models in its facts" bash -c "grep -q 'Test Outdoor 2K' '$W/m3/installer/payload/indoor/facts' && grep -q 'LSC Smart Indoor 1080p 3215672.3' '$W/m3/installer/payload/indoor/facts'"
+printf 'supported_hardware_format=2\nmodel=bad\nuntested|old format|x|-|-|-|-|-\n' >"$W/models/bad.txt"
+mkdir "$W/m4"
+if bcm --dir "$W/m4" --backup-only "${COMMON[@]}" >"$W/m4.log" 2>&1; then ko "a record without the 10 fields refused"; else ok "a record without the 10 fields refused"; fi
+check "  message names the file" grep -q 'bad.txt: a record has 8 fields, format 2 has 10' "$W/m4.log"
 mkdir "$W/i3"
 if bc --dir "$W/i3" --indoor-stock "$W/in/stock.bin" --indoor-build "$W/in/fw" --flash-tool "$W/in/flash_tool" --solar-build "$W/nosolar" "${COMMON[@]}" >"$W/i3.log" 2>&1; then ko "both cameras without a solar build refused"; else ok "both cameras without a solar build refused"; fi
 check "  message points to --indoor-only" grep -q -- '--indoor-only' "$W/i3.log"
@@ -110,7 +139,7 @@ check "  ht_recover_fw.conf: check bundle 0, bundle empty" bash -c "[ '$(cf chec
 check "  ht_recover_fw.conf: version = RECOVER_VERSION (r + 10 hex digits, NUL padded)" bash -c "[ -n '$RV' ] && [ '$(cf version)' = '$RV' ] && [ '$(cf verpad)' = 1 ] && echo '$RV' | grep -Eqx 'r[0-9a-f]{10}'"
 check "  usr.sqsh4 is the backup's APP, 5242880 bytes, md5 = RESTORE_MD5" bash -c "cmp -s '$W/in/stock.bin' '$W/r1/usr.sqsh4' && [ \"\$(stat -c %s '$W/r1/usr.sqsh4')\" = 5242880 ] && grep -qx \"RESTORE_MD5=\$(md5sum '$W/r1/usr.sqsh4' | cut -d' ' -f1)\" '$F'"
 check "  facts: CARD=restore, RESTORE_MAC, no image, no flash_tool digest, no features" bash -c "grep -qx CARD=restore '$F' && grep -qx RESTORE_MAC=02:00:00:5e:10:02 '$F' && ! grep -q '^IMAGE_MD5=' '$F' && ! grep -q '^FLASH_TOOL_MD5=' '$F' && grep -qx 'features=' '$F'"
-check "  facts: both pinned stock digests" has_stocks "$F"
+check "  facts: every registered stock digest" has_stocks "$F"
 check "  no kernel or system part: no uImage, no root.sqsh4" bash -c "[ -z \"\$(find '$W/r1' -name uImage -o -name root.sqsh4)\" ]"
 check "  no backup folder on the card: no CONFIG, no other partition, no MD5SUMS, no INFO.txt" bash -c "[ ! -e '$W/r1/backup' ] && [ -z \"\$(find '$W/r1' -name 'mtd*' -o -name MD5SUMS -o -name INFO.txt)\" ] && ! find '$W/r1' -type f -exec cmp -s '$W/bk/indoor-0200005e1002/mtd6-CONFIG.bin' {} \\; -print | grep -q ."
 check "  no flash_tool and no Linux-side restore script on the card" bash -c "[ -z \"\$(find '$W/r1' -name 'flash_tool*' -o -name 'restore*')\" ]"

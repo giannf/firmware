@@ -110,10 +110,16 @@ the file name: lowercase `a-z`, `0-9` and single `-`, 3 to 40 characters, of the
 is in the asset names and in every kit); a different board, SoC, partition table or stock firmware family gets a new id, the
 same hardware under another article number keeps its id.
 
-A model file has header lines `key=value` (`supported_hardware_format=1`, `model`, `name`, `articles`, `soc`, `flash`,
-`layout`; a tool ignores keys it does not know), then one record per line, fields separated by `|`:
+A model file has header lines `key=value` (`supported_hardware_format=2`, `model`, `name`, `articles`, `soc`, `flash`,
+`layout`, `sensor`; a tool ignores keys it does not know), then one record per line, fields separated by `|`:
 
-`status|device|soc|kernel|mtd_layout|app_squashfs|app_sha256|busybox`
+`status|device|soc|kernel|mtd_layout|app_squashfs|app_sha256|busybox|app_md5|stock_version`
+
+Format 2 added `app_md5` (the camera scripts compare the flash with it: BusyBox has `md5sum` only) and
+`stock_version` (the stock firmware version the installer card shows). Every reader of stock APP digests takes them from
+these files: `build_firmware.sh` (the verdict), `installer/make-card.sh` (which backup it accepts, and whether it asks for
+`--i-understand-untested`) and `installer/build-card.py` (the stock APPs a card may write over: those of the backup's own
+model only).
 
 | Status | Meaning |
 |---|---|
@@ -123,7 +129,8 @@ A model file has header lines `key=value` (`supported_hardware_format=1`, `model
 
 Anything not listed is unknown and treated as `untested`. Today: one `validated` record (LSC Smart Indoor 1080p
 `3215672.3`, kernel `4.4.302-cip94`, 8 partitions with `mtd7=APP 00500000`, squashfs xz block 131072 no BCJ, a recorded
-stock APP sha256, BusyBox 1.30.1), one `untested` for the `3215672.2` boards, and a catch-all `untested` line.
+stock APP sha256, BusyBox 1.30.1), one `untested` for the `3215672.2` boards (its stock APP digests are recorded), and a
+catch-all `untested` line.
 The verdict is decided by the stock APP sha256; the kernel line only warns; the partition table must always match.
 The solar camera has no model file yet: `firmware/board/av100/compose.py` checks the owner's partitions against the
 SHA-256s of the one verified stock firmware.

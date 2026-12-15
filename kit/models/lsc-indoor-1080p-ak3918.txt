@@ -9,13 +9,14 @@
 # firmware family). The same hardware sold under another article number keeps its id (add the article below).
 #
 # Header lines (key=value, before the records; a tool that does not know a key ignores it):
-#   supported_hardware_format  1
+#   supported_hardware_format  2
 #   model     the model id (equal to the file name without .txt)
 #   name      display name
 #   articles  article numbers of the retail units, space separated
 #   soc       system on chip
 #   flash     flash chip size and type
 #   layout    partition table the installer requires: number of partitions, byte sizes, APP partition
+#   sensor    image sensor, and the kernel module its stock APP loads (firmware/core/sensor.h must know that module)
 #
 # Records, one per line, fields separated by '|' (a '-' means "not known", no '|' inside a field):
 #
@@ -27,6 +28,11 @@
 #   app_squashfs  stock APP squashfs: compressor, block size, BCJ filter
 #   app_sha256    sha256 of the stock APP partition dump (what the tools compare)
 #   busybox       BusyBox version on the camera
+#   app_md5       md5 of the same dump (the camera scripts compare the flash with it: busybox has md5sum only)
+#   stock_version the stock firmware version, as the installer card shows it
+#
+# A card made from a backup writes only over the stock APPs of the backup's own model (installer/build-card.py), and
+# installer/make-card.sh asks for --i-understand-untested unless the backup's record is validated.
 #
 # validated : an OpenLSC image built for this exact fingerprint was flashed and run
 #             on real hardware (boot, RTSP, Telnet off) by the maintainer.
@@ -38,13 +44,14 @@
 #
 # The sha256 of a stock APP dump is the dump of ONE camera: it is expected to be
 # identical on other units of the same firmware, which is still to be confirmed.
-supported_hardware_format=1
+supported_hardware_format=2
 model=lsc-indoor-1080p-ak3918
 name=LSC Smart Indoor 1080p
 articles=3215672.3
 soc=AK3918AV130
 flash=8 MiB SPI NOR
 layout=8 partitions; sizes 204800 4096 4096 65536 1572864 1032192 262144 5242880; APP=mtd7
-validated|LSC Smart Indoor 1080p 3215672.3 (board SI D26228)|AK3918AV130|4.4.302-cip94 #1 Fri Nov 14 19:06:55 CST 2025|8 partitions; mtd7=APP 00500000|squashfs xz block=131072 bcj=none|14a2e43f9169575ff181d4027b78da652fb343714b4045b8b1f129b8a0d85294|1.30.1
-untested|LSC Smart Indoor 1080p 3215672.2 (boards SI B26101 / C26101; run with ak_rtsp upstream, never with OpenLSC)|AK3918AV130|-|-|-|-|-
-untested|any other device, kernel build or stock APP (including a stock APP compressed with gzip)|-|-|-|-|-|-
+sensor=GalaxyCore GC20C3 (sensor_gc20c3)
+validated|LSC Smart Indoor 1080p 3215672.3 (board SI D26228)|AK3918AV130|4.4.302-cip94 #1 Fri Nov 14 19:06:55 CST 2025|8 partitions; mtd7=APP 00500000|squashfs xz block=131072 bcj=none|14a2e43f9169575ff181d4027b78da652fb343714b4045b8b1f129b8a0d85294|1.30.1|45f7b0ea5a8a92bc2defe9c1e4769a2a|6.2802.78.158
+untested|LSC Smart Indoor 1080p 3215672.2 (boards SI B26101 / C26101; run with ak_rtsp upstream, never with OpenLSC)|AK3918AV130|-|-|-|45287071ff1b726fd2dd282df457cb4a63142ee6a79578e1971acd59aa59da90|-|edbcdd5092ba7f7c9293cdd1a2295bd9|6.2802.61.133
+untested|any other device, kernel build or stock APP (including a stock APP compressed with gzip)|-|-|-|-|-|-|-|-

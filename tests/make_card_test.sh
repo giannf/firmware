@@ -21,6 +21,7 @@ mkdir -p "$R/installer/setupd" && cp "$REPO/installer/setupd/"*.c "$REPO/install
 cp "$REPO/firmware/core/http_srv.c" "$REPO/firmware/core/http_srv.h" "$R/firmware/core/"
 cp "$REPO/firmware/common/time32_shim.c" "$R/firmware/common/"
 cp "$REPO/tools/ci/dev.Containerfile" "$R/tools/ci/"
+cp -r "$REPO/kit" "$R/"
 MC=$R/installer/make-card.sh
 
 # the stub engine, installed as podman and as docker
@@ -119,6 +120,13 @@ check "damaged file: status 4, names it" bash -c "[ $RC = 4 ] && grep -q 'damage
 mkbackup "$W/backups/other"; head -c 65536 /dev/urandom >"$W/backups/other/mtd7-APP.bin"; (cd "$W/backups/other" && md5sum mtd*.bin >MD5SUMS)
 mc b5 install "$W/backups/other"
 check "APP not a known stock: status 4" bash -c "[ $RC = 4 ] && grep -q 'not the original firmware of a supported camera' '$W/b5.out'"
+check "  names the stock firmwares of the registry (kit/models/)" has b5 'OpenLSC knows: LSC Smart Indoor 1080p 3215672.3, 6.2802.78.158; LSC Smart Indoor 1080p 3215672.2'
+RC=0; OPENLSC_TEST_INDOOR_STOCK_STATUS=untested PATH="$W/bin:$PATH" sh "$MC" install "$BK" >"$W/b5u.out" 2>&1 || RC=$?
+check "a stock APP whose registry record is untested: status 4, asks for --i-understand-untested" bash -c "
+    [ $RC = 4 ] && grep -q 'this is the test stock: OpenLSC has not been tested on it yet (untested in kit/models/)' '$W/b5u.out' &&
+    grep -q 'i-understand-untested' '$W/b5u.out'"
+RC=0; OPENLSC_TEST_INDOOR_STOCK_STATUS=untested PATH="$W/bin:$PATH" sh "$MC" restore "$BK" >"$W/b5r.out" 2>&1 || RC=$?
+check "  a restore card is made from it all the same" test "$RC" = 0
 mkbackup "$W/backups/solar"; sed -i.bak 's/^model=indoor/model=solar/' "$W/backups/solar/INFO.txt"; rm -f "$W/backups/solar/INFO.txt.bak"
 mc b6 install "$W/backups/solar"
 check "another model: status 4" bash -c "[ $RC = 4 ] && grep -q 'another camera model (solar)' '$W/b6.out'"

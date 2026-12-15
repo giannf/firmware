@@ -22,7 +22,8 @@ Inputs (each can be given explicitly; the defaults are this repository's build o
   hbfeed, osl     --hbfeed, --osl (firmware/aux/build.sh)
   setupd, hostapd --setupd, --hostapd (installer/dev/container-build.sh, installer/hostapd/build.sh)
 The indoor camera's stock APP comes only from --indoor-stock, a dump of the owner's own camera; it is checked against the
-pinned digest of the stock firmware and is not put on the card (only its digest is).
+stock APPs of the model registry (kit/models/*.txt) and is not put on the card (only the digests of its model's stock
+APPs are: the card writes over no other).
 
 The setup access point gets a fresh random passphrase per build, written to SETUP.txt on the card.
 Every card with the setup page says what it is in installer/payload/indoor/facts (CARD=install|backup|restore);
@@ -31,7 +32,7 @@ The restore card uses the boot loader's own card recovery (docs/manual/flash-and
 anything in the flash runs, U-Boot reads ht_recover_fw.conf from the card root and writes the file it names over the
 APP partition. The card root gets usr.sqsh4 (BACKUP_DIR/mtd7-APP.bin) and ht_recover_fw.conf (type 100 = APP only, a
 new version on every build so that a remade card is never skipped as "same version"). The backup folder is checked
-here (complete, of an indoor camera whose MAC is known, APP one of the pinned stock digests) and is NOT copied to the
+here (complete, of an indoor camera whose MAC is known, APP one of the stock APPs of kit/models/) and is NOT copied to the
 card: no CONFIG, no Wi-Fi password, no keys. The card also carries the setup page, which only reads the flash after
 the write and says whether it matches (RESTORE_MD5 in the facts); nothing on the card writes the flash from Linux.
 The update card uses the same boot loader path for an OpenLSC image (built from the owner's own stock APP, which is
@@ -58,24 +59,46 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 INDOOR = REPO / "firmware/board/av130"
 
-# Stock and image digests the camera scripts compare the flash against (MD5: the cameras' busybox has md5sum only).
-INDOOR_STOCK_APP_SHA256 = "14a2e43f9169575ff181d4027b78da652fb343714b4045b8b1f129b8a0d85294"   # LSC 3215672.3, 6.2802.78.158
-INDOOR_STOCK_APP_MD5 = "45f7b0ea5a8a92bc2defe9c1e4769a2a"
-# LSC 3215672.2 stock APP (6.2802.61.133, backup 2026-12-04): same kernel, DTB, ROOTFS (but inittab) and modules as
-# the .3. Its dump is not needed on the card (the installer restores from the camera's own backup), only the digest.
-INDOOR2_STOCK_APP_SHA256 = "45287071ff1b726fd2dd282df457cb4a63142ee6a79578e1971acd59aa59da90"
-INDOOR2_STOCK_APP_MD5 = "edbcdd5092ba7f7c9293cdd1a2295bd9"
+# The model registry; OPENLSC_TEST_MODELS_DIR is for tests only (tests/installer_card_test.sh).
+MODELS = Path(os.environ.get("OPENLSC_TEST_MODELS_DIR") or REPO / "kit/models")
 SOLAR_STOCK_APP2_MD5 = "9be8aea4b368995c78a1b31ebd196dec"
-# Every indoor stock APP the cards accept: (sha256, md5, label). installer/make-card.sh reads the two *_MD5 lines above.
-INDOOR_STOCKS = [
-    (INDOOR_STOCK_APP_SHA256, INDOOR_STOCK_APP_MD5, "LSC 3215672.3, 6.2802.78.158"),
-    (INDOOR2_STOCK_APP_SHA256, INDOOR2_STOCK_APP_MD5, "LSC 3215672.2, 6.2802.61.133"),
-]
-# Tests only (tests/installer_card_test.sh): a synthetic file accepted as one more stock APP, since the real one cannot
-# be part of the repository.
-if os.environ.get("OPENLSC_TEST_INDOOR_STOCK"):
-    _t = Path(os.environ["OPENLSC_TEST_INDOOR_STOCK"]).read_bytes()
-    INDOOR_STOCKS.append((hashlib.sha256(_t).hexdigest(), hashlib.md5(_t).hexdigest(), "test stock"))
+# The model the tests' synthetic stock APP belongs to (OPENLSC_TEST_INDOOR_STOCK, below).
+TEST_MODEL = "lsc-indoor-1080p-ak3918"
+
+
+class Stock:
+    """One stock APP of the model registry: the camera scripts compare the flash against its MD5 (the cameras'
+    busybox has md5sum only), this script and build_firmware.sh against its SHA-256."""
+
+    def __init__(self, model, status, sha256, md5, label):
+        self.model, self.status, self.sha256, self.md5, self.label = model, status, sha256, md5, label
+
+
+def load_stocks(models_dir=MODELS):
+    """Every stock APP of kit/models/*.txt (supported_hardware_format=2) that has both digests. The same registry
+    decides build_firmware.sh's verdict and installer/make-card.sh's checks, so a model is added in one place."""
+    stocks = []
+    for f in sorted(Path(models_dir).glob("*.txt")):
+        for line in f.read_text().splitlines():
+            if not line or line.startswith("#") or re.match(r"[a-z_]+=", line):
+                continue
+            fields = line.split("|")
+            if len(fields) != 10:
+                sys.exit(f"{f}: a record has {len(fields)} fields, format 2 has 10: {line[:60]}")
+            status, device, sha, md, version = fields[0], fields[1], fields[6], fields[8], fields[9]
+            if sha == "-" or md == "-":
+                continue
+            label = device.split(" (")[0] + ("" if version == "-" else f", {version}")
+            stocks.append(Stock(f.stem, status, sha, md, label))
+    # Tests only (tests/installer_card_test.sh): a synthetic file accepted as one more stock APP, since the real one
+    # cannot be part of the repository.
+    if os.environ.get("OPENLSC_TEST_INDOOR_STOCK"):
+        t = Path(os.environ["OPENLSC_TEST_INDOOR_STOCK"]).read_bytes()
+        stocks.append(Stock(TEST_MODEL, "validated", hashlib.sha256(t).hexdigest(), hashlib.md5(t).hexdigest(), "test stock"))
+    return stocks
+
+
+STOCKS = load_stocks()
 
 # No "person": person detection needs the NPU helper (openlsc_npu), which the indoor image does not have yet.
 INDOOR_FEATURES = "wifi,hostname,mqtt,ntp,rtsp,md"
@@ -101,10 +124,10 @@ def need(path, what):
     return path
 
 
-def stock_facts():
+def stock_facts(stocks):
     """STOCK_MD5 lists every accepted stock APP; STOCK_<md5>=label names each (the camera scripts look it up by md5)."""
-    return (f"STOCK_MD5={' '.join(m for _, m, _ in INDOOR_STOCKS)}\n" +
-            "".join(f"STOCK_{m}={label}\n" for _, m, label in INDOOR_STOCKS))
+    return (f"STOCK_MD5={' '.join(s.md5 for s in stocks)}\n" +
+            "".join(f"STOCK_{s.md5}={s.label}\n" for s in stocks))
 
 
 def indoor_image(args):
@@ -122,22 +145,25 @@ def indoor_image(args):
 
 
 def check_indoor_stock(args):
-    """The owner's stock APP (--indoor-stock) the image was built from: one of the pinned digests."""
+    """The owner's stock APP (--indoor-stock) the image was built from: a stock APP of the model registry. Returns the
+    stock APPs of its model, the only ones the card may write over: an image is built for one model, and a card made
+    from one model's backup must never write a camera of another."""
     stock_app = need(args.indoor_stock, "the indoor camera's stock APP dump (--indoor-stock)")
-    if sha256(stock_app) not in [s for s, _, _ in INDOOR_STOCKS]:
-        sys.exit(f"{stock_app} is not a known stock APP (LSC 3215672.3 or .2)")
-    if args.indoor2_stock and Path(args.indoor2_stock).is_file():
-        if sha256(args.indoor2_stock) != INDOOR2_STOCK_APP_SHA256 or md5(args.indoor2_stock) != INDOOR2_STOCK_APP_MD5:
-            sys.exit(f"{args.indoor2_stock} is not the known LSC 3215672.2 stock APP")
+    digest = sha256(stock_app)
+    base = next((s for s in STOCKS if s.sha256 == digest), None)
+    if base is None:
+        known = "; ".join(s.label for s in STOCKS) or "none"
+        sys.exit(f"{stock_app} is not a known stock APP (kit/models/ knows: {known})")
+    return [s for s in STOCKS if s.model == base.model]
 
 
 def stage_indoor_install(args, inst):
     indoor_img = indoor_image(args)
-    check_indoor_stock(args)
+    stocks = check_indoor_stock(args)
     shutil.copyfile(indoor_img, inst / "payload/indoor/app.squashfs")
     shutil.copyfile(need(args.flash_tool, "flash_tool (make -C firmware/core flash_tool)"), inst / "payload/indoor/flash_tool")
     (inst / "payload/indoor/facts").write_text(
-        "CARD=install\n" + stock_facts() +
+        "CARD=install\n" + stock_facts(stocks) +
         f"IMAGE_MD5={md5(indoor_img)}\n"
         f"FLASH_TOOL_MD5={md5(inst / 'payload/indoor/flash_tool')}\nfeatures={INDOOR_FEATURES}\n"
         f"IMAGE_NAME={indoor_img.name}\n")
@@ -194,7 +220,7 @@ def check_backup(bdir):
         sys.exit(f"{bdir}: cannot tell which camera this backup belongs to (no mac= in INFO.txt, folder not indoor-<mac>)")
     if not model and not name:
         sys.exit(f"{bdir}: cannot tell that this is a backup of the indoor camera (no model= in INFO.txt, folder not indoor-<mac>)")
-    labels = {m: label for _, m, label in INDOOR_STOCKS}
+    labels = {s.md5: s.label for s in STOCKS}
     if listed["mtd7-APP.bin"] not in labels:
         sys.exit(f"{bdir}: its APP is not a known stock firmware, so no restore card is made from it (UART route: "
                  "docs/manual/flash-and-restore.md)")
@@ -344,13 +370,13 @@ def stage(args, work):
         version = "r" + secrets.token_hex(5)
         (st / "ht_recover_fw.conf").write_bytes(recover_conf(version, (st / "usr.sqsh4").stat().st_size))
         (inst / "payload/indoor/facts").write_text(
-            "CARD=restore\n" + stock_facts() +
+            "CARD=restore\n" + stock_facts(STOCKS) +
             f"RESTORE_MD5={md5(st / 'usr.sqsh4')}\nRESTORE_MAC={mac}\nRECOVER_VERSION={version}\nfeatures=\n")
         extra = f"the camera with MAC {mac} ({label})"
         image_name = f"none (restore card for {mac}, recovery version {version})"
     else:
         # backup card: the stock digests only name the firmware on the page; no image, no flash_tool.
-        (inst / "payload/indoor/facts").write_text("CARD=backup\n" + stock_facts() + "features=\n")
+        (inst / "payload/indoor/facts").write_text("CARD=backup\n" + stock_facts(STOCKS) + "features=\n")
         image_name = "none (backup card)"
 
     if solar:
@@ -439,9 +465,7 @@ def main():
                     help="flash_tool for the indoor camera (install card only)")
     ap.add_argument("--indoor-stock",
                     help="the indoor camera's stock APP (mtd7) from the owner's own flash backup, checked against the "
-                         "pinned LSC 3215672.3 and .2 digests (needed for an install card)")
-    ap.add_argument("--indoor2-stock",
-                    help="optional LSC 3215672.2 stock APP dump, checked against the pinned digest when given")
+                         "stock APPs of kit/models/ (needed for an install or update card)")
     ap.add_argument("--solar-build", default=REPO / "build/av100/app2-candidate",
                     help="a firmware/board/av100/compose.py output directory (default: compose.py's default --out)")
     ap.add_argument("--hbfeed", default=REPO / "dist/aux/hbfeed", help="hbfeed for the solar camera (firmware/aux/build.sh)")

@@ -73,13 +73,13 @@ export OPENLSC_KIT_CHECK_TIME32=$S/gate_ok
 export SOURCE_DATE_EPOCH=1700000000
 
 echo "== make_kit"
-check "builds a kit" rc_is 0 bash "$MAKE" --out "$WORK/o1"
+check "builds a kit" rc_is 0 bash "$MAKE" --model "$MODEL" --out "$WORK/o1"
 TB=$WORK/o1/openlsc-kit-$MODEL-test1.tar.xz
 check "tarball and SHA256SUMS written" test -s "$TB" -a -s "$WORK/o1/SHA256SUMS"
 check "second build, same epoch: identical tarball sha256" bash -c "
-    bash '$MAKE' --out '$WORK/o2' >/dev/null 2>&1 && cmp -s '$TB' '$WORK/o2/openlsc-kit-$MODEL-test1.tar.xz'"
+    bash '$MAKE' --model $MODEL --out '$WORK/o2' >/dev/null 2>&1 && cmp -s '$TB' '$WORK/o2/openlsc-kit-$MODEL-test1.tar.xz'"
 check "different epoch: different tarball" bash -c "
-    SOURCE_DATE_EPOCH=1700000001 bash '$MAKE' --out '$WORK/o3' >/dev/null 2>&1 && ! cmp -s '$TB' '$WORK/o3/openlsc-kit-$MODEL-test1.tar.xz'"
+    SOURCE_DATE_EPOCH=1700000001 bash '$MAKE' --model $MODEL --out '$WORK/o3' >/dev/null 2>&1 && ! cmp -s '$TB' '$WORK/o3/openlsc-kit-$MODEL-test1.tar.xz'"
 tar -tvJf "$TB" >"$WORK/listing"
 check "archive entries are owned by 0/0" bash -c "! awk '{print \$2}' '$WORK/listing' | grep -qv '^0/0\$'"
 mkdir -p "$WORK/x"
@@ -110,10 +110,10 @@ check "notices file itself is shipped, byte for byte" cmp -s "$REPO/THIRD_PARTY_
 
 echo "== time64 gate"
 check "make_kit refuses when the gate fails" bash -c "
-    ! OPENLSC_KIT_CHECK_TIME32='$S/gate_bad' bash '$MAKE' --out '$WORK/o4' >'$WORK/gate.out' 2>&1"
+    ! OPENLSC_KIT_CHECK_TIME32='$S/gate_bad' bash '$MAKE' --model $MODEL --out '$WORK/o4' >'$WORK/gate.out' 2>&1"
 check "  ... says why and writes no tarball" bash -c "grep -q 'time64 gate FAILED' '$WORK/gate.out' && ! ls '$WORK/o4'/*.tar.xz 2>/dev/null"
 check "make_kit refuses a missing licence source" bash -c "
-    ! ZIG_LICENSE='$WORK/nope' bash '$MAKE' --out '$WORK/o5' >/dev/null 2>&1"
+    ! ZIG_LICENSE='$WORK/nope' bash '$MAKE' --model $MODEL --out '$WORK/o5' >/dev/null 2>&1"
 
 echo "== signature / verify_kit"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$WORK/key" >/dev/null
@@ -224,11 +224,17 @@ check "MANIFEST records its sha256 and counts" bash -c "
     grep -q '^supported_hardware=supported_hardware.txt (1 validated, 0 reported, 2 untested records)' '$K/MANIFEST.txt' &&
     grep -qE '^file [0-9a-f]{64} 644 supported_hardware.txt\$' '$K/MANIFEST.txt'"
 check "validated record carries the stock APP fingerprint" bash -c "
-    grep -F '14a2e43f9169575ff181d4027b78da652fb343714b4045b8b1f129b8a0d85294' '$SH' | grep -q '^validated|.*3215672.3.*D26228)|AK3918AV130|4.4.302-cip94 #1 Fri Nov 14 19:06:55 CST 2025|8 partitions; mtd7=APP 00500000|squashfs xz block=131072 bcj=none|.*|1.30.1\$'"
+    grep -F '14a2e43f9169575ff181d4027b78da652fb343714b4045b8b1f129b8a0d85294' '$SH' | grep -q '^validated|.*3215672.3.*D26228)|AK3918AV130|4.4.302-cip94 #1 Fri Nov 14 19:06:55 CST 2025|8 partitions; mtd7=APP 00500000|squashfs xz block=131072 bcj=none|.*|1.30.1|45f7b0ea5a8a92bc2defe9c1e4769a2a|6.2802.78.158\$'"
 check "3215672.2 and any other target are untested" bash -c "
     grep -q '^untested|.*3215672.2.*B26101.*C26101' '$SH' && grep -q '^untested|any other' '$SH'"
-check "every record has 8 fields" bash -c "
-    grep -vE '^(#|[a-z_]+=|\$)' '$SH' | awk -F'|' 'NF != 8 { bad = 1 } END { exit bad }'"
+check "every record of every model has the 10 fields of format 2" bash -c "
+    for f in '$REPO'/kit/models/*.txt; do grep -qx supported_hardware_format=2 \"\$f\" || exit 1
+        grep -vE '^(#|[a-z_]+=|\$)' \"\$f\" | awk -F'|' 'NF != 10 { bad = 1 } END { exit bad }' || exit 1; done"
+check "every model file: model= is its name, digests are hex or -" bash -c "
+    for f in '$REPO'/kit/models/*.txt; do [ \"\$(sed -n 's/^model=//p' \"\$f\")\" = \"\$(basename \"\$f\" .txt)\" ] || exit 1
+        grep -vE '^(#|[a-z_]+=|\$)' \"\$f\" | awk -F'|' '(\$7 != \"-\" && \$7 !~ /^[0-9a-f]{64}\$/) || (\$9 != \"-\" && \$9 !~ /^[0-9a-f]{32}\$/) { bad = 1 } END { exit bad }' || exit 1; done"
+check "no stock APP digest is listed twice in the registry" bash -c "
+    ! cat '$REPO'/kit/models/*.txt | grep -vE '^(#|[a-z_]+=|\$)' | cut -d'|' -f7 | grep -v '^-\$' | sort | uniq -d | grep -q ."
 check "no record other than validated/reported/untested" bash -c "
     ! grep -vE '^(#|[a-z_]+=|validated\\||reported\\||untested\\||\$)' '$SH' | grep -q ."
 echo "== camera model (per-model kits)"
@@ -236,7 +242,7 @@ check "the registry file is named after its model= header" bash -c "[ \"\$(sed -
 check "MANIFEST carries model=<id>; kit_format stays 1" bash -c "grep -qx 'model=$MODEL' '$K/MANIFEST.txt' && grep -qx kit_format=1 '$K/MANIFEST.txt'"
 check "an unknown --model is refused" fails_msg 'unknown model' bash "$MAKE" --model nope-model --out "$WORK/om1"
 check "a bad --model id is refused" fails_msg 'bad model id' bash "$MAKE" --model 'Bad_Model' --out "$WORK/om2"
-check "--model builds the same kit as the default" bash -c "bash '$MAKE' --model $MODEL --out '$WORK/om3' >/dev/null 2>&1 && cmp -s '$TB' '$WORK/om3/openlsc-kit-$MODEL-test1.tar.xz'"
+check "no --model: refused, the models named" fails_msg "model ID is required .the models: .*$MODEL" bash "$MAKE" --out "$WORK/om3"
 check "--expect-model with the right model passes" rc_is 0 bash "$VERIFY" --allow-test-kit --allowed-signers "$WORK/allowed" --expect-model "$MODEL" "$TB"
 check "--expect-model with another model: refused, clear message" bash -c "
     rc=0; bash '$VERIFY' --allow-test-kit --allowed-signers '$WORK/allowed' --expect-model other-model '$TB' >'$WORK/m.out' 2>&1 || rc=\$?; [ \$rc = 1 ] && grep -q 'not .other-model.: use the kit of your model' '$WORK/m.out'"
@@ -301,7 +307,7 @@ check "--expect-sha256 with 4 digits is refused" rc_is 2 bash "$VERIFY" --allow-
 check "--expect-sha256 upper-case prefix accepted" rc_is 0 bash "$VERIFY" --allow-test-kit --allowed-signers "$WORK/allowed" \
     --expect-sha256 "$(sha256sum "$TB" | cut -c1-12 | tr a-f A-F)" "$TB"
 check "version with '.' and '+' verifies" bash -c "
-    OPENLSC_KIT_VERSION='1.0+rc.1' bash '$MAKE' --out '$WORK/o8' >/dev/null 2>&1 &&
+    OPENLSC_KIT_VERSION='1.0+rc.1' bash '$MAKE' --model $MODEL --out '$WORK/o8' >/dev/null 2>&1 &&
     bash '$VERIFY' --allow-test-kit --allow-unsigned '$WORK/o8/openlsc-kit-$MODEL-1.0+rc.1.tar.xz' >/dev/null 2>&1"
 check "signature present, signer principal not allowed: fail" bash -c "
     printf 'someone-else namespaces=\"openlsc-release\" %s\n' \"\$(cut -d' ' -f1,2 '$WORK/key.pub')\" >'$WORK/allowed_other'
@@ -349,7 +355,7 @@ echo "== make_kit content guard and drift"
 mkdir -p "$WORK/badlic"
 printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nxx\n' >"$WORK/badlic/COPYRIGHT"
 check "a private key in a shipped file stops make_kit" bash -c "
-    ! MUSL_COPYRIGHT='$WORK/badlic/COPYRIGHT' bash '$MAKE' --out '$WORK/o9' >'$WORK/bad.out' 2>&1 && grep -q 'forbidden content' '$WORK/bad.out'"
+    ! MUSL_COPYRIGHT='$WORK/badlic/COPYRIGHT' bash '$MAKE' --model $MODEL --out '$WORK/o9' >'$WORK/bad.out' 2>&1 && grep -q 'forbidden content' '$WORK/bad.out'"
 
 # image_files.txt is the single list; build_firmware.sh must install exactly the same files.
 check "fixture APP tree exists" test -d "$FIXTURE/sbin"

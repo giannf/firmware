@@ -443,6 +443,24 @@ HAVE_STOCK=0
 case "$STOCK_BLOCK" in *[!0-9]*) die "unreadable squashfs block size '$STOCK_BLOCK' in the stock APP" ;; esac
 [ "$HAVE_STOCK" = 0 ] || [ -n "$STOCK_BLOCK" ] || die "no squashfs block size found for the stock APP"
 
+# Image sensor. The stock APP carries the one sensor driver its camera needs (modules/sensor_<name>.ko, which its
+# sensor_driver.sh loads); ak_rtsp knows a list of sensors (the OPENLSC_SENSORS=... marker, firmware/core/sensor.h) and
+# starts no video with another. Refused here, before an image that cannot stream is made, even with
+# --i-understand-untested. An APP tree without any sensor driver (a test fixture) is not checked.
+SENSOR_NOTE="not checked (no modules/sensor_*.ko in the stock APP)"
+mapfile -t SENSOR_KOS < <(find "$APP_EXTRACTED/modules" -maxdepth 1 -name 'sensor_*.ko' 2>/dev/null | LC_ALL=C sort)
+if [ "${#SENSOR_KOS[@]}" -gt 0 ]; then
+    [ "${#SENSOR_KOS[@]}" = 1 ] || die "the stock APP carries ${#SENSOR_KOS[@]} sensor drivers ($(basename -a "${SENSOR_KOS[@]}" | tr '\n' ' ')): OpenLSC expects exactly one"
+    SENSOR_MOD="$(basename "${SENSOR_KOS[0]}" .ko)"
+    KNOWN_SENSORS="$(LC_ALL=C grep -ao 'OPENLSC_SENSORS=[a-z0-9_ ]*' "$BINARY" | head -1 | cut -d= -f2)"
+    [ -n "$KNOWN_SENSORS" ] || die "$BINARY carries no sensor list (OPENLSC_SENSORS=): not an ak_rtsp of this version"
+    case " $KNOWN_SENSORS " in
+        *" $SENSOR_MOD "*) SENSOR_NOTE="$SENSOR_MOD (supported)" ;;
+        *) die "the camera's image sensor ($SENSOR_MOD) is not supported by this ak_rtsp (it knows: $KNOWN_SENSORS): an image built from this APP would start without video. Adding a sensor: docs/compatible-cameras.md (Adding a new model)" ;;
+    esac
+fi
+echo "Image sensor: $SENSOR_NOTE"
+
 # Hardware verdict against supported_hardware.txt.
 HW_VERDICT="" HW_DETAIL=""
 if [ "$HAVE_STOCK" = 0 ]; then
@@ -458,10 +476,10 @@ else
     HW_VERDICT=unknown
     HW_DETAIL="stock APP sha256 ${STOCK_SHA:-(none)} is not listed in supported_hardware.txt"
     STOCK_FMT="squashfs $STOCK_COMP block=$STOCK_BLOCK bcj=$STOCK_BCJ"
-    while IFS='|' read -r st dev _soc kern _mtd sq sha _bb || [ -n "$st" ]; do
+    while IFS='|' read -r st dev _soc kern _mtd sq sha _bb _md5 _ver || [ -n "$st" ]; do
         case "$st" in '' | '#'* | supported_hardware_format=*) continue ;; esac
         { [ -n "$STOCK_SHA" ] && [ "$sha" = "$STOCK_SHA" ]; } || continue
-        if [ "$sq" != "$STOCK_FMT" ]; then
+        if [ "$sq" != - ] && [ "$sq" != "$STOCK_FMT" ]; then
             HW_DETAIL="stock APP sha256 matches '$dev' but its squashfs format differs ($STOCK_FMT, listed: $sq)"
             continue
         fi
@@ -823,6 +841,7 @@ REPORT="$FW_DIR/build_report.txt"
     fi
     echo "card hook:          intact (firmware/board/av130/check_card_hook.sh)"
     echo "remote shell:       none, no Telnet/FTP launch (firmware/board/av130/check_no_remote_shell.sh)"
+    echo "image sensor:       $SENSOR_NOTE"
     echo "compression:        $COMP, block $BLOCK, bcj $BCJ"
     echo "build mode:         $MODE"
     echo "time64 gate:        $TIME64_NOTE"

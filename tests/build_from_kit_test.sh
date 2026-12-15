@@ -56,7 +56,7 @@ export SOURCE_DATE_EPOCH=1700000000
 export SMOLRTSP_DIR=$S/smol MUSL_COPYRIGHT=$S/COPYRIGHT ZIG_LICENSE=$S/ZIGLICENSE
 OPENLSC_KIT_NO_BUILD=1 OPENLSC_KIT_ALLOW_DIRTY=1 OPENLSC_KIT_VERSION=test1 OPENLSC_KIT_CHECK_TIME32=$S/gate_ok \
     AK_RTSP_BIN=$S/ak_rtsp FLASH_TOOL_BIN=$S/flash_tool CAMERA_RELAY_BIN=$S/relay/camera-relay OPENLSC_VERIFY_BIN=$S/openlsc-verify \
-    bash "$MAKE" --out "$WORK/kitout" >"$WORK/make.log" 2>&1 || { cat "$WORK/make.log"; exit 1; }
+    bash "$MAKE" --model lsc-indoor-1080p-ak3918 --out "$WORK/kitout" >"$WORK/make.log" 2>&1 || { cat "$WORK/make.log"; exit 1; }
 TB=$WORK/kitout/openlsc-kit-lsc-indoor-1080p-ak3918-test1.tar.xz
 mkdir -p "$WORK/kx"
 tar -xJf "$TB" -C "$WORK/kx"
@@ -220,7 +220,7 @@ echo "== 4. supported hardware list"
 # A kit whose supported_hardware.txt lists the fixture dump as validated.
 GZSHA=$(sha256sum "$WORK/bk_gz/mtdblock7.bin" | cut -d' ' -f1)
 VK=$(new_kit validated_kit)
-printf 'supported_hardware_format=1\nmodel=lsc-indoor-1080p-ak3918\nvalidated|fixture camera|SOC|4.4.302-cip94 #1 test|8 partitions; mtd7=APP 00500000|squashfs gzip block=131072 bcj=none|%s|1.30.1\n' "$GZSHA" >"$VK/supported_hardware.txt"
+printf 'supported_hardware_format=2\nmodel=lsc-indoor-1080p-ak3918\nvalidated|fixture camera|SOC|4.4.302-cip94 #1 test|8 partitions; mtd7=APP 00500000|squashfs gzip block=131072 bcj=none|%s|1.30.1|-|-\n' "$GZSHA" >"$VK/supported_hardware.txt"
 rehash_kit "$VK"
 check "validated fingerprint: builds without the flag" run "$WORK/v1" --kit "$VK" --allow-test-kit --allow-unsigned --stock-app "$WORK/bk_gz/mtdblock7.bin"
 check "  verdict validated in the report" grep -q '^hardware verdict: *validated' "$WORK/v1/build_report.txt"

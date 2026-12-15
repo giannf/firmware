@@ -27,7 +27,8 @@
 #                        leave the key out by mistake. --ota-pub wins. sign_image.sh reads it too.
 #   CONTAINER            podman or docker (default: podman when installed, else docker)
 #   OPENLSC_DEV_IMAGE    the build image (default openlsc-dev, built from tools/ci/dev.Containerfile when missing)
-#   OPENLSC_TEST_INDOOR_STOCK  tests only: a file accepted as one more stock APP (tests/make_card_test.sh)
+#   OPENLSC_TEST_INDOOR_STOCK  tests only: a file accepted as one more stock APP (tests/make_card_test.sh), with the
+#                              status OPENLSC_TEST_INDOOR_STOCK_STATUS (default validated)
 # Exit status: 0 card built, 2 wrong command line, 3 no container engine or it is not running, 4 a problem with the
 # backup folder, 5 a build step failed (its log is in installer/out/logs/).
 set -u
@@ -103,10 +104,17 @@ md5_of() {
   elif command -v md5 >/dev/null 2>&1; then md5 -q "$1"
   else openssl md5 -r "$1" | awk '{ print $1 }'; fi
 }
-# The stock APPs the cards accept: the digests pinned in build-card.py (one list for both).
-KNOWN=$(awk -F'"' '/^INDOOR_STOCK_APP_MD5 = / { print $2 " 3" } /^INDOOR2_STOCK_APP_MD5 = / { print $2 " 2" }' "$HERE/build-card.py")
+# The stock APPs OpenLSC knows: the model registry kit/models/*.txt (format 2), which build_firmware.sh and
+# build-card.py read too. One line per stock APP with both digests: "<md5> <status> <model> <label>".
+ls "$REPO"/kit/models/*.txt >/dev/null 2>&1 || fail 3 "the camera model list kit/models/ is missing." \
+  "Run installer/make-card.sh from a complete copy of the OpenLSC repository."
+KNOWN=$(awk -F'|' '
+  FNR == 1 { model = FILENAME; sub(/.*\//, "", model); sub(/\.txt$/, "", model) }
+  /^#/ || /^[a-z_]+=/ || NF != 10 { next }
+  $7 != "-" && $9 != "-" { label = $2; sub(/ \(.*/, "", label); if ($10 != "-") label = label ", " $10; print $9, $1, model, label }
+' "$REPO"/kit/models/*.txt)
 if [ -n "${OPENLSC_TEST_INDOOR_STOCK:-}" ]; then KNOWN="$KNOWN
-$(md5_of "$OPENLSC_TEST_INDOOR_STOCK") 3"; fi
+$(md5_of "$OPENLSC_TEST_INDOOR_STOCK") ${OPENLSC_TEST_INDOOR_STOCK_STATUS:-validated} lsc-indoor-1080p-ak3918 test stock"; fi
 BNAME=; APP=; NAMING=
 if [ -n "$BACKUP" ]; then
   [ -d "$BACKUP" ] || fail 4 "the backup folder $BACKUP was not found." \
@@ -133,12 +141,14 @@ if [ -n "$BACKUP" ]; then
     [ -z "$model" ] || [ "$model" = indoor ] || fail 4 "$BACKUP is the backup of another camera model ($model)." "These cards are for the indoor camera (LSC 3215672) only."
   fi
   appmd5=$(md5_of "$APP")
-  gen=$(printf '%s\n' "$KNOWN" | awk -v m="$appmd5" '$1 == m { print $2; exit }')
-  [ -n "$gen" ] || fail 4 "the backup's firmware (APP) is not the original firmware of a supported camera." \
-    "OpenLSC knows the LSC 3215672.3 (6.2802.78.158) and .2 (6.2802.61.133). Was the backup made on the original" \
-    "firmware? A backup made after OpenLSC was installed cannot be used here."
-  if [ "$KIND" != restore ] && [ "$gen" = 2 ] && [ -z "$UNTESTED" ]; then
-    fail 4 "this is the LSC 3215672.2: OpenLSC has not been tested on it yet." \
+  known=$(printf '%s\n' "$KNOWN" | awk -v m="$appmd5" '$1 == m { print; exit }')
+  [ -n "$known" ] || fail 4 "the backup's firmware (APP) is not the original firmware of a supported camera." \
+    "OpenLSC knows: $(printf '%s\n' "$KNOWN" | cut -d' ' -f4- | paste -s -d ';' - | sed 's/;/; /g'). Was the backup" \
+    "made on the original firmware? A backup made after OpenLSC was installed cannot be used here."
+  stock_status=$(printf '%s\n' "$known" | cut -d' ' -f2)
+  stock_label=$(printf '%s\n' "$known" | cut -d' ' -f4-)
+  if [ "$KIND" != restore ] && [ "$stock_status" != validated ] && [ -z "$UNTESTED" ]; then
+    fail 4 "this is the $stock_label: OpenLSC has not been tested on it yet ($stock_status in kit/models/)." \
       "If you accept that risk, run the same command again with --i-understand-untested at the end."
   fi
   if [ "$KIND" = restore ]; then

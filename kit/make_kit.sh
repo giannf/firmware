@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build the OpenLSC release kit of ONE camera model: openlsc-kit-<model>-<version>.tar.xz + SHA256SUMS.
 #
-#   kit/make_kit.sh [--model ID] [--out DIR] [--no-build]
+#   kit/make_kit.sh --model ID [--out DIR] [--no-build]
 #
-# --model ID: the model id (a file kit/models/ID.txt; default: the only model of the registry).
+# --model ID: the model id (a file kit/models/ID.txt). Always named: the registry holds several models.
 # The kit carries that file as supported_hardware.txt and the id as "model=ID" in MANIFEST.txt.
 #
 # The kit holds ONLY OpenLSC's own files: ARM binaries built here (ak_rtsp,
@@ -81,11 +81,7 @@ BUILT_UTC="$(date -u -d "@$EPOCH" '+%Y-%m-%dT%H:%M:%SZ')"
 # shellcheck source=tools/build/deps.lock
 . "$ROOT/tools/build/deps.lock"
 MODELS_DIR="$HERE/models"
-if [ -z "$MODEL" ]; then
-    set -- "$MODELS_DIR"/*.txt
-    { [ $# = 1 ] && [ -f "$1" ]; } || die "--model ID is required (the registry $MODELS_DIR does not hold exactly one model)"
-    MODEL="$(basename "$1" .txt)"
-fi
+[ -n "$MODEL" ] || die "--model ID is required (the models: $(find "$MODELS_DIR" -maxdepth 1 -name '*.txt' -exec basename {} .txt \; | LC_ALL=C sort | paste -s -d ' ' -))"
 { printf '%s\n' "$MODEL" | grep -qE '^[a-z0-9]+(-[a-z0-9]+)*$' && [ "${#MODEL}" -ge 3 ] && [ "${#MODEL}" -le 40 ]; } \
     || die "bad model id '$MODEL' (lowercase a-z 0-9 and single '-', 3 to 40 characters)"
 KITNAME="openlsc-kit-$MODEL-$VERSION"

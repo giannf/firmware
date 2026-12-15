@@ -9,7 +9,7 @@ image or any vendor content: the user supplies their own APP dump. User-facing d
 
 ## Kit (`make_kit.sh`)
 
-`OPENLSC_KIT_VERSION=X.Y.Z kit/make_kit.sh [--model ID]` (output `dist/kit/`). It builds the binaries, runs the
+`OPENLSC_KIT_VERSION=X.Y.Z kit/make_kit.sh --model ID` (output `dist/kit/`). It builds the binaries, runs the
 time64 gate, writes `MANIFEST.txt` and `SHA256SUMS`, and packs `openlsc-kit-<model>-X.Y.Z.tar.xz`. A kit built from a
 dirty tree, with `--no-build` or with a gate override is stamped `kit_grade=test` in `MANIFEST.txt`, and
 `verify_kit.sh` refuses it unless `--allow-test-kit` is given.

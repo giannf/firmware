@@ -53,7 +53,7 @@ build() {
         cd "$dir/src"
         # shellcheck source=tools/build/env.sh
         . tools/build/env.sh
-        bash kit/make_kit.sh --out "$out/kit" >"$out/kit.log" 2>&1 || { tail -20 "$out/kit.log"; exit 1; }
+        bash kit/make_kit.sh --model lsc-indoor-1080p-ak3918 --out "$out/kit" >"$out/kit.log" 2>&1 || { tail -20 "$out/kit.log"; exit 1; }
         cp firmware/core/ak_rtsp firmware/core/flash_tool firmware/verify/openlsc-verify \
             dist/camera-relay/camera-relay "$out/"
         if [ -n "$INDOOR_STOCK" ]; then
