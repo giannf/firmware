@@ -71,6 +71,9 @@ One device named after the camera (`openlsc-XXXX`), identified by the Wi-Fi MAC 
 | Speaker volume | number | `audio.out_volume` | 0 to 100 |
 | Brightness, Contrast, Saturation, Sharpness | number | `isp.*` | -50 to 50 |
 | Talk enabled | switch | `audio.talk_enable` | ON, OFF |
+| Motion detected | binary sensor | `md.state` | ON, OFF (not retained) |
+| Motion detection | switch | `md.enabled` | ON, OFF |
+| Motion sensitivity | select | `md.sensitivity` | low, medium, high |
 | Beep | button | `audio.out_test` | PRESS |
 | Day/night state | sensor | `night.state` | day, night |
 | Video viewers | sensor | `rtsp.clients` | count |
@@ -80,7 +83,7 @@ One device named after the camera (`openlsc-XXXX`), identified by the Wi-Fi MAC 
 | Frame rate, Video bitrate | sensors | `video.fps_actual`, `video.bitrate` | fps, kbit/s |
 | Clock set | binary sensor (diagnostic) | `sys.time_set` | ON when the camera clock is believable (the camera has no clock of its own: set NTP servers) |
 
-The LED, IR, night mode and talk choices are saved on the camera like the same settings made on the camera itself. The
+The LED, IR, night mode, talk and motion detection settings are saved on the camera like the same settings made on the camera itself. The
 volume and the four picture sliders are applied **in RAM only** (a slider drag must not write flash many times): they go
 back to the saved values at the next reboot, and a later saved change of another setting does not make them permanent; save
 them from the camera itself (`ak_rtsp ctl SET audio.out_volume N`, `ak_rtsp ctl SET isp.brightness N` in a root shell).
@@ -90,7 +93,7 @@ them from the camera itself (`ak_rtsp ctl SET audio.out_volume N`, `ak_rtsp ctl 
 | Limit | Rule |
 |---|---|
 | Every command (any entity) | burst of 10, then 5 per second. An excess command is dropped **without** a state publish, so a flood cannot make the camera publish back |
-| Saved (flash) changes: LED, IR, night mode, talk | burst of 4, then one more every 30 seconds. A Home Assistant scene that sets all four fits in the burst. A refused one is published again with its real value, so Home Assistant snaps back |
+| Saved (flash) changes: LED, IR, night mode, talk, motion detection and sensitivity | burst of 4, then one more every 30 seconds. A Home Assistant scene that sets four fits in the burst. A refused one is published again with its real value, so Home Assistant snaps back |
 | Beep | at most one every 2 seconds |
 
 A command that asks for the value the camera already has is acknowledged without writing anything and costs no token.

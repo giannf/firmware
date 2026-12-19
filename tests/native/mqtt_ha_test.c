@@ -25,6 +25,7 @@ typedef struct { const char *key; char val[48]; } kv_t;
 static kv_t g_kv[] = {
     { "led.status", "auto" }, { "night.ir_led", "auto" }, { "night.mode", "auto" }, { "audio.out_volume", "60" },
     { "isp.brightness", "0" }, { "isp.contrast", "5" }, { "isp.saturation", "-7" }, { "isp.sharpness", "50" },
+    { "md.state", "0" }, { "md.enabled", "1" }, { "md.sensitivity", "medium" },
     { "audio.talk_enable", "1" }, { "audio.out_test", "0" }, { "night.state", "day" }, { "sys.time_set", "0" },
     { "rtsp.clients", "0" }, { "net.wifi_rssi", "-61" }, { "sys.uptime", "1234" }, { "sys.cpu", "7" },
     { "sys.mem_free", "20480" }, { "sys.temp", "unknown" }, { "video.fps_actual", "149" }, { "video.bitrate", "1500" },
@@ -341,6 +342,10 @@ static void test_state(void)
     CHECK_STR(t, "openlsc/openlsc-0f0f/status_led/state");
     CHECK(state_of(&h, "volume", 1, v, sizeof(v), &retain) == 1 && !strcmp(v, "60") && retain == 1);
     CHECK(state_of(&h, "saturation", 1, v, sizeof(v), &retain) == 1 && !strcmp(v, "-7"));
+    CHECK(state_of(&h, "motion", 1, v, sizeof(v), &retain) == 1 && !strcmp(v, "OFF") && !retain);
+    kv_set("md.state", "1");
+    CHECK(state_of(&h, "motion", 0, v, sizeof(v), &retain) == 1 && !strcmp(v, "ON") && !retain);
+    CHECK(!mqtt_ha_is_periodic(idx_of("motion")));
     CHECK(state_of(&h, "talk", 1, v, sizeof(v), &retain) == 1 && !strcmp(v, "ON") && retain == 1);
     kv_set("audio.talk_enable", "0");
     CHECK(state_of(&h, "talk", 0, v, sizeof(v), &retain) == 1 && !strcmp(v, "OFF"));
@@ -397,6 +402,9 @@ static const cmd_t k_cmds[] = {
     { "brightness", "-51", 0, 0, 0, 0 }, { "brightness", "51", 0, 0, 0, 0 },
     { "contrast", "7", 1, "isp.contrast", "7", 0 }, { "contrast", "--7", 0, 0, 0, 0 },
     { "saturation", "-7", 1, "isp.saturation", "-7", 0 }, { "sharpness", "0", 1, "isp.sharpness", "0", 0 },
+    { "motion_detect", "OFF", 1, "md.enabled", "0", 1 },
+    { "motion_sensitivity", "high", 1, "md.sensitivity", "high", 1 },
+    { "motion_sensitivity", "max", 0, 0, 0, 0 },
     { "talk", "ON", 1, "audio.talk_enable", "1", 1 }, { "talk", "OFF", 1, "audio.talk_enable", "0", 1 },
     { "talk", "on", 0, 0, 0, 0 }, { "talk", "1", 0, 0, 0, 0 }, { "talk", "TOGGLE", 0, 0, 0, 0 },
     { "beep", "PRESS", 1, "audio.out_test", "1", 0 }, { "beep", "press", 0, 0, 0, 0 }, { "beep", "1", 0, 0, 0, 0 },
@@ -445,7 +453,7 @@ static void test_commands(void)
     CHECK(cmd(&h, "beep", "PRESS", 1) == -1 && g_set_calls == 0);
 
     /* entities that are not commands, or do not exist: the allow-list is the table */
-    static const char *const hostile[] = { "uptime", "cpu", "wifi_signal", "fps", "night_state", "clock_set", "reboot",
+    static const char *const hostile[] = { "motion", "uptime", "cpu", "wifi_signal", "fps", "night_state", "clock_set", "reboot",
         "restart", "wifi", "password", "ssid", "hostname", "rtsp_auth", "led.status", "audio.out_volume", "..", ".",
         "", "status", "STATUS_LED", "status_led/", "volume/x", "+", "#", "temperature" };
     for (size_t i = 0; i < sizeof(hostile) / sizeof(hostile[0]); i++) {

@@ -60,6 +60,10 @@ static const ent_t g_ent[] = {
     { "temperature",  "Temperature",     "sensor", "sys.temp",        NULL,           0, 0,   "\\u00b0C", "temperature", F_OPT | F_MEASURE | F_DIAG },
     { "fps",          "Frame rate",      "sensor", "video.fps_actual", NULL,          0, 0,   "fps", NULL, F_TENTHS | F_MEASURE },
     { "bitrate",      "Video bitrate",   "sensor", "video.bitrate",   NULL,           0, 0,   "kbit/s", "data_rate", F_MEASURE },
+    /* Motion is transient. Only the two saved controls retain their state. */
+    { "motion",       "Motion detected", "binary_sensor", "md.state", NULL,          0, 0,   NULL, "motion", F_SCAN | F_BOOL },
+    { "motion_detect", "Motion detection", "switch", "md.enabled",     NULL,          0, 0,   NULL, NULL, CTL | F_BOOL | F_PERSIST },
+    { "motion_sensitivity", "Motion sensitivity", "select", "md.sensitivity", "low,medium,high", 0, 0, NULL, NULL, CTL | F_PERSIST },
 #ifdef AK_BOARD_AV100
     /* LSC 3225730 battery camera (power.h): telemetry, plus staying awake and sleeping now */
     { "battery",      "Battery",         "sensor", "power.battery",   NULL,           0, 0,   "%", "battery", F_MEASURE | F_ASLEEP },

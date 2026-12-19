@@ -43,6 +43,7 @@ typedef struct { const char *key; char val[40]; } kv_t;
 static kv_t g_kv[] = {
     { "led.status", "auto" }, { "night.ir_led", "auto" }, { "night.mode", "auto" }, { "audio.out_volume", "60" },
     { "isp.brightness", "0" }, { "isp.contrast", "0" }, { "isp.saturation", "0" }, { "isp.sharpness", "0" },
+    { "md.state", "0" }, { "md.enabled", "1" }, { "md.sensitivity", "medium" },
     { "audio.talk_enable", "1" }, { "audio.out_test", "0" }, { "night.state", "day" }, { "sys.time_set", "1" },
     { "rtsp.clients", "0" }, { "net.wifi_rssi", "-60" }, { "sys.uptime", "100" }, { "sys.cpu", "5" },
     { "sys.mem_free", "20000" }, { "sys.temp", "unknown" }, { "video.fps_actual", "150" }, { "video.bitrate", "1500" },
@@ -565,7 +566,7 @@ static void test_session(void)
     /* availability first, retained; discovery retained; states */
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/status", v, sizeof(v), &retain) == 0 && !strcmp(v, "online") && retain == 1);
     int disc = pub_count_prefix(0, "homeassistant/");
-    CHECK(disc == 20);                                          /* 19 documents + an empty one clearing the absent temperature */
+    CHECK(disc == 23);                                          /* 22 documents + an empty one clearing the absent temperature */
     CHECK(pub_find(0, "homeassistant/select/openlsc_aabbccddee0f/status_led/config", v, sizeof(v), &retain) > 0 && retain == 1);
     CHECK(strstr(v, "\"unique_id\":\"openlsc_aabbccddee0f_status_led\"") != NULL);
     CHECK(pub_find(0, "homeassistant/sensor/openlsc_aabbccddee0f/temperature/config", v, sizeof(v), &retain) > 0 && v[0] == '\0' && retain == 1);
@@ -578,6 +579,9 @@ static void test_session(void)
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/status_led/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "auto") && retain == 1);
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/fps/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "15.0") && retain == 0);
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/wifi_signal/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "-60"));
+    CHECK(pub_find(0, "openlsc/openlsc-0f0f/motion/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "OFF") && !retain);
+    CHECK(pub_find(0, "openlsc/openlsc-0f0f/motion_detect/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "ON") && retain);
+    CHECK(pub_find(0, "openlsc/openlsc-0f0f/motion_sensitivity/state", v, sizeof(v), &retain) > 0 && !strcmp(v, "medium") && retain);
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/talk/state", v, sizeof(v), NULL) > 0 && !strcmp(v, "ON"));
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/beep/state", NULL, 0, NULL) == -1);       /* a button has no state */
     CHECK(pub_find(0, "openlsc/openlsc-0f0f/temperature/state", NULL, 0, NULL) == -1);
@@ -742,7 +746,7 @@ static void test_session(void)
     CHECK(WAIT_FOR(BGET(connects) == c0 + 1, 10000));
     CHECK(wait_state("connected", 10000));
     CHECK(WAIT_FOR(BGET(subs) == BGET(connects), 10000));
-    CHECK(pub_count_prefix(base, "homeassistant/") == 20);
+    CHECK(pub_count_prefix(base, "homeassistant/") == 23);
     /* the flash-write bucket survives the reconnect: a new session does not refill it (skipped when 25 s went by) */
     if (now_ms() - t_saved < 25000) {
         calls = set_calls();

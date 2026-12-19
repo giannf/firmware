@@ -69,7 +69,12 @@ int  imgq_ctl_set(const char *k, const char *v, char *m, size_t c) { (void)k; (v
 void imgq_ctl_list(void (*e)(void *, const char *), void *a) { e(a, "imgq.stub=3"); }
 int  g_md_persist = -1;
 void md_set_persist(int on) { g_md_persist = on; }
-int  md_ctl_get(const char *k, char *o, size_t c) { (void)k; (void)o; (void)c; return -1; }
+int md_ctl_get(const char *k, char *o, size_t c)
+{
+    if (strcmp(k, "md.state")) return -1;
+    snprintf(o, c, "md.state=1");
+    return 0;
+}
 int  md_ctl_set(const char *k, const char *v, char *m, size_t c) { (void)k; (void)v; (void)m; (void)c; return -1; }
 void md_ctl_list(void (*e)(void *, const char *), void *a) { e(a, "md.stub=7"); }
 int  talk_ctl_get(const char *k, char *o, size_t c) { (void)k; (void)o; (void)c; return -1; }
@@ -548,6 +553,7 @@ static void test_server(void)
     /* control_get_value: the one reader behind the MQTT module */
     {
         char val[32];
+        CHECK(control_get_value("md.state", val, sizeof(val)) == 0 && !strcmp(val, "1"));
         CHECK(control_get_value("night.state", val, sizeof(val)) == 0 && !strcmp(val, "day"));
         CHECK(control_get_value("isp.contrast", val, sizeof(val)) == 0);
         CHECK(control_get_value("night.mode", val, sizeof(val)) == 0 && !strcmp(val, "auto"));
