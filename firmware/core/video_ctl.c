@@ -69,9 +69,15 @@ int video_ctl_set(const char *key, const char *val, char *msg, size_t cap)
         pthread_mutex_unlock(&g_lock);
         if (!strcmp(want, "bitrate"))
             snprintf(msg, cap, "ERR invalid %s value (want %d..%d kbit/s)", key, VIDEO_KBPS_MIN, VIDEO_KBPS_MAX);
-        else if (!strcmp(want, "fps"))
-            snprintf(msg, cap, "ERR invalid %s value (want 10, 15, 20 or 25)", key);
-        else if (!strcmp(want, "flip") || !strcmp(want, "mirror"))
+        else if (!strcmp(want, "fps")) {
+            char rates[64] = "";
+            for (int fps = VIDEO_FPS_LOW; fps <= VIDEO_FPS_HIGH; fps++) {
+                if (!video_cfg_fps_ok(fps)) continue;
+                size_t used = strlen(rates);
+                snprintf(rates + used, sizeof(rates) - used, "%s%d", used ? ", " : "", fps);
+            }
+            snprintf(msg, cap, "ERR invalid %s value (want %s)", key, rates);
+        } else if (!strcmp(want, "flip") || !strcmp(want, "mirror"))
             snprintf(msg, cap, "ERR invalid %s value (want 0 or 1)", key);
         else
             snprintf(msg, cap, "ERR invalid %s value (want %d..%d seconds)", key, VIDEO_GOP_S_MIN, VIDEO_GOP_S_MAX);

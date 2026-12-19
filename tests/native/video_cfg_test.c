@@ -134,7 +134,7 @@ int main(int argc, char **argv)
         CHECK(s1.st_ino != s2.st_ino, "a changed value is a new file");
         CHECK(video_ctl_set("video.gop_cfg", "3", msg, sizeof(msg)) == 0, "back to 3");
     }
-    CHECK(video_ctl_set("video.fps_cfg", "12", msg, sizeof(msg)) == 1 && !strncmp(msg, "ERR ", 4) && strstr(msg, "10, 15, 20 or 25"),
+    CHECK(video_ctl_set("video.fps_cfg", "12", msg, sizeof(msg)) == 1 && !strncmp(msg, "ERR ", 4) && strstr(msg, "10, 15, 20, 25"),
           "SET fps 12 refused, the error lists the allowed values");
     CHECK(video_ctl_set("video.fps_cfg", "30", msg, sizeof(msg)) == 1 && !strncmp(msg, "ERR ", 4), "SET fps 30 refused");
     CHECK(video_ctl_set("video.bitrate_cfg", "100", msg, sizeof(msg)) == 1 && !strncmp(msg, "ERR ", 4), "SET bitrate 100 refused");
