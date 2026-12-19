@@ -127,6 +127,10 @@ check "a stock APP whose registry record is untested: status 4, asks for --i-und
     grep -q 'i-understand-untested' '$W/b5u.out'"
 RC=0; OPENLSC_TEST_INDOOR_STOCK_STATUS=untested PATH="$W/bin:$PATH" sh "$MC" restore "$BK" >"$W/b5r.out" 2>&1 || RC=$?
 check "  a restore card is made from it all the same" test "$RC" = 0
+mkbackup "$W/backups/named"
+sed -i.bak 's/^model=indoor/model=lsc-indoor-1080p-ak3918/' "$W/backups/named/INFO.txt"
+mc named install "$W/backups/named"
+check "matching registry model in backup metadata" test "$RC" = 0
 mkbackup "$W/backups/solar"; sed -i.bak 's/^model=indoor/model=solar/' "$W/backups/solar/INFO.txt"; rm -f "$W/backups/solar/INFO.txt.bak"
 mc b6 install "$W/backups/solar"
 check "another model: status 4" bash -c "[ $RC = 4 ] && grep -q 'another camera model (solar)' '$W/b6.out'"
@@ -192,8 +196,8 @@ check "restore: status 0" test "$RC" = 0 || cat "$W/r1.out"
 check "  card --restore-only /bk/<name>" bash -c "grep -q \"openlsc-restore-card.img.xz' --restore-only '/bk/indoor-0200005e1002'\" '$FAKE_LOG'"
 check "  no firmware build, no flash_tool build" bash -c "! grep -q -e build_firmware -e 'make -C firmware/core' -e bootstrap.sh '$FAKE_LOG'"
 check "  the copy of the backup is removed afterwards" bash -c "[ ! -e '$R/installer/out/.backup' ]"
-r1_says() { has r1 "holds your camera's original firmware and nothing personal" && has r1 'do not publish it' && has r1 'ANY indoor camera' && has r1 'works once'; }
-check "  says: original firmware only, do not publish, writes any indoor camera, works once" r1_says
+r1_says() { has r1 "holds your camera's original firmware and nothing personal" && has r1 'do not publish it' && has r1 'ANY camera with this boot loader' && has r1 'works once'; }
+check "  says: original firmware only, do not publish, writes any camera with this boot loader, works once" r1_says
 cp -a "$BK" "$W/backups/renamed"; rm "$W/backups/renamed/INFO.txt"
 mc r2 restore "$W/backups/renamed"
 check "restore: renamed folder without INFO.txt: status 4" bash -c "[ $RC = 4 ] && grep -q 'cannot tell which camera' '$W/r2.out'"
@@ -204,7 +208,7 @@ check "update: status 0" test "$RC" = 0 || cat "$W/p1.out"
 check "  firmware built from the backup like the install card" bash -c "grep -q \"make -C firmware/core -j4 ak_rtsp flash_tool .*build_firmware.sh --backup-dir '/bk/indoor-0200005e1002'\" '$FAKE_LOG'"
 check "  card: --update-only --indoor-stock BACKUP/mtd7-APP.bin --indoor-build installer/out/fw" bash -c "grep -q \"openlsc-update-card.img.xz' --update-only --indoor-stock '/bk/indoor-0200005e1002/mtd7-APP.bin' --indoor-build /src/installer/out/fw\" '$FAKE_LOG'"
 check "  the firmware built from the backup and the copy of the backup are removed afterwards" bash -c "[ ! -e '$R/installer/out/fw' ] && [ ! -e '$R/installer/out/.backup' ]"
-p1_says() { has p1 'file:        installer/out/openlsc-update-card.img.xz' && has p1 'never share it' && has p1 'already runs OpenLSC' && has p1 'ANY indoor camera' && has p1 'works once' && ! has p1 'setup Wi-Fi:'; }
+p1_says() { has p1 'file:        installer/out/openlsc-update-card.img.xz' && has p1 'never share it' && has p1 'already runs OpenLSC' && has p1 'ANY camera with this boot loader' && has p1 'works once' && ! has p1 'setup Wi-Fi:'; }
 check "  says: never share, OpenLSC cameras only, any camera, works once; no setup Wi-Fi" p1_says
 mc p2 update "$W/backups/uart"
 check "update from a UART backup: uses mtdblock7.bin" bash -c "[ $RC = 0 ] && grep -q -- \"--update-only --indoor-stock '/bk/uart/mtdblock7.bin'\" '$FAKE_LOG'"

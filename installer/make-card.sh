@@ -105,17 +105,14 @@ md5_of() {
   else openssl md5 -r "$1" | awk '{ print $1 }'; fi
 }
 # The stock APPs OpenLSC knows: the model registry kit/models/*.txt (format 2), which build_firmware.sh and
-# build-card.py read too. One line per stock APP with both digests: "<md5> <status> <model> <label>".
+# build-card.py read too. One line per stock APP with both digests: "<md5> <status> <model> <sha256> <label>".
 ls "$REPO"/kit/models/*.txt >/dev/null 2>&1 || fail 3 "the camera model list kit/models/ is missing." \
   "Run installer/make-card.sh from a complete copy of the OpenLSC repository."
-KNOWN=$(awk -F'|' '
-  FNR == 1 { model = FILENAME; sub(/.*\//, "", model); sub(/\.txt$/, "", model) }
-  /^#/ || /^[a-z_]+=/ || NF != 10 { next }
-  $7 != "-" && $9 != "-" { label = $2; sub(/ \(.*/, "", label); if ($10 != "-") label = label ", " $10; print $9, $1, model, label }
-' "$REPO"/kit/models/*.txt)
+KNOWN=$(awk -f "$REPO/kit/read_stocks.awk" "$REPO"/kit/models/*.txt) ||
+  fail 3 "the camera model registry is invalid." "Check the records in kit/models/."
 if [ -n "${OPENLSC_TEST_INDOOR_STOCK:-}" ]; then KNOWN="$KNOWN
-$(md5_of "$OPENLSC_TEST_INDOOR_STOCK") ${OPENLSC_TEST_INDOOR_STOCK_STATUS:-validated} lsc-indoor-1080p-ak3918 test stock"; fi
-BNAME=; APP=; NAMING=
+$(md5_of "$OPENLSC_TEST_INDOOR_STOCK") ${OPENLSC_TEST_INDOOR_STOCK_STATUS:-validated} lsc-indoor-1080p-ak3918 - test stock"; fi
+BNAME=; APP=; NAMING=; model=
 if [ -n "$BACKUP" ]; then
   [ -d "$BACKUP" ] || fail 4 "the backup folder $BACKUP was not found." \
     "Give the folder that holds mtd7-APP.bin and MD5SUMS (it was in backup/ on the backup card)." \
@@ -136,17 +133,19 @@ if [ -n "$BACKUP" ]; then
       [ -f "$BACKUP/$name" ] && [ "$(md5_of "$BACKUP/$name")" = "$sum" ] || bad="$bad $name"
     done < "$BACKUP/MD5SUMS"
     [ -z "$bad" ] || fail 4 "the backup in $BACKUP is damaged or incomplete:$bad." "Copy the folder from the card to the computer again (the card keeps it), then try again."
-    [ "$(awk 'NF { n++ } END { print n + 0 }' "$BACKUP/MD5SUMS")" = 8 ] || fail 4 "the backup in $BACKUP does not have the 8 partitions of the indoor camera." "Is it the backup of an LSC Smart Indoor 1080p (3215672)?"
+    [ "$(awk 'NF { n++ } END { print n + 0 }' "$BACKUP/MD5SUMS")" = 8 ] || fail 4 "the backup in $BACKUP does not have the 8 partitions of an AV130 camera." "Check that the backup is complete."
     model=$(awk -F= '$1 == "model" { print $2; exit }' "$BACKUP/INFO.txt" 2>/dev/null)
-    [ -z "$model" ] || [ "$model" = indoor ] || fail 4 "$BACKUP is the backup of another camera model ($model)." "These cards are for the indoor camera (LSC 3215672) only."
   fi
   appmd5=$(md5_of "$APP")
   known=$(printf '%s\n' "$KNOWN" | awk -v m="$appmd5" '$1 == m { print; exit }')
   [ -n "$known" ] || fail 4 "the backup's firmware (APP) is not the original firmware of a supported camera." \
-    "OpenLSC knows: $(printf '%s\n' "$KNOWN" | cut -d' ' -f4- | paste -s -d ';' - | sed 's/;/; /g'). Was the backup" \
+    "OpenLSC knows: $(printf '%s\n' "$KNOWN" | cut -d' ' -f5- | paste -s -d ';' - | sed 's/;/; /g'). Was the backup" \
     "made on the original firmware? A backup made after OpenLSC was installed cannot be used here."
+  # "indoor" is the original backup format's AV130 layout tag.
+  [ -z "$model" ] || [ "$model" = indoor ] || [ "$model" = "$(printf '%s\n' "$known" | cut -d' ' -f3)" ] ||
+    fail 4 "$BACKUP is the backup of another camera model ($model)." "The backup metadata must match its stock APP."
   stock_status=$(printf '%s\n' "$known" | cut -d' ' -f2)
-  stock_label=$(printf '%s\n' "$known" | cut -d' ' -f4-)
+  stock_label=$(printf '%s\n' "$known" | cut -d' ' -f5-)
   if [ "$KIND" != restore ] && [ "$stock_status" != validated ] && [ -z "$UNTESTED" ]; then
     fail 4 "this is the $stock_label: OpenLSC has not been tested on it yet ($stock_status in kit/models/)." \
       "If you accept that risk, run the same command again with --i-understand-untested at the end."
@@ -285,12 +284,12 @@ case $KIND in
   restore)
     say "This card image holds your camera's original firmware and nothing personal (no settings, no Wi-Fi password)."
     say "It is the vendor's firmware: do not publish it."
-    say "The card writes ANY indoor camera it is put in at power-on, without asking: use it only in the camera the"
+    say "The card writes ANY camera with this boot loader it is put in at power-on, without asking: use it only in the camera the"
     say "backup came from. It works once; run this command again for another try." ;;
   install) say "This card image holds a firmware built from your camera's own files: never share it." ;;
   update)
     say "This card image holds a firmware built from your camera's own files: never share it."
-    say "It is for a camera that already runs OpenLSC (its settings stay). At power-on it writes ANY indoor camera it"
+    say "It is for a camera that already runs OpenLSC (its settings stay). At power-on it writes ANY camera with this boot loader it"
     say "is put in, without asking: use it only in the camera the backup came from. It works once; run this command"
     say "again for another try. Steps: SETUP.txt on the card." ;;
 esac

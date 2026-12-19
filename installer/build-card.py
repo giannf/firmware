@@ -78,18 +78,15 @@ def load_stocks(models_dir=MODELS):
     """Every stock APP of kit/models/*.txt (supported_hardware_format=2) that has both digests. The same registry
     decides build_firmware.sh's verdict and installer/make-card.sh's checks, so a model is added in one place."""
     stocks = []
-    for f in sorted(Path(models_dir).glob("*.txt")):
-        for line in f.read_text().splitlines():
-            if not line or line.startswith("#") or re.match(r"[a-z_]+=", line):
-                continue
-            fields = line.split("|")
-            if len(fields) != 10:
-                sys.exit(f"{f}: a record has {len(fields)} fields, format 2 has 10: {line[:60]}")
-            status, device, sha, md, version = fields[0], fields[1], fields[6], fields[8], fields[9]
-            if sha == "-" or md == "-":
-                continue
-            label = device.split(" (")[0] + ("" if version == "-" else f", {version}")
-            stocks.append(Stock(f.stem, status, sha, md, label))
+    files = sorted(Path(models_dir).glob("*.txt"))
+    if not files:
+        sys.exit(f"No camera records in {models_dir}")
+    result = subprocess.run(["awk", "-f", REPO / "kit/read_stocks.awk", *files], stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        sys.exit("Invalid camera registry")
+    for line in result.stdout.splitlines():
+        md, status, model, sha, label = line.split(" ", 4)
+        stocks.append(Stock(model, status, sha, md, label))
     # Tests only (tests/installer_card_test.sh): a synthetic file accepted as one more stock APP, since the real one
     # cannot be part of the repository.
     if os.environ.get("OPENLSC_TEST_INDOOR_STOCK"):
@@ -212,7 +209,9 @@ def check_backup(bdir):
                 info.setdefault(k, v)
     model, mac = info.get("model", ""), info.get("mac", "").replace(":", "").lower()
     name = re.fullmatch(r"indoor-([0-9a-f]{12})(\.[0-9]+)?", bdir.name)
-    if model and model != "indoor":
+    # Older backup cards use "indoor" for the AV130 layout. Newer metadata may name the exact model.
+    if model and model != "indoor" and not any(
+            s.model == model and s.md5 == listed["mtd7-APP.bin"] for s in STOCKS):
         sys.exit(f"{bdir} is a backup of another camera model ({model})")
     if not mac and name:
         mac = name.group(1)
@@ -245,7 +244,7 @@ def recover_conf(version, usr_size):
 def setup_text(kind, ssid, passphrase, port, solar, extra=""):
     join = f"Join the Wi-Fi network  {ssid}  with the password  {passphrase}"
     if kind == "restore":
-        return ("OpenLSC restore card (indoor camera LSC 3215672)\n"
+        return ("OpenLSC restore card (AV130)\n"
                 "=================================================\n\n"
                 f"This card puts the original firmware back on ONE camera: {extra}.\n"
                 "The camera's boot loader does it at power-on: it reads the original firmware (usr.sqsh4, from your backup)\n"
@@ -256,7 +255,7 @@ def setup_text(kind, ssid, passphrase, port, solar, extra=""):
                 f"3. Optional check: {join}\n"
                 "   and open  http://172.14.10.1/ . The page reads the flash and says whether the original firmware is back.\n"
                 "4. Power the camera off and take the card out.\n\n"
-                "WARNING: this card writes whatever indoor camera it is put in at power-on, without asking. Use it only in\n"
+                "WARNING: this card writes whatever camera with this boot loader it is put in at power-on, without asking. Use it only in\n"
                 "the camera the backup came from.\n"
                 "The card works once: the firmware deletes ht_recover_fw.conf at boot. For another try, make the card again\n"
                 "(installer/make-card.sh restore) and write it to the card again.\n"
@@ -264,9 +263,9 @@ def setup_text(kind, ssid, passphrase, port, solar, extra=""):
                 "UART route: docs/manual/flash-and-restore.md.\n\n"
                 "This card holds the vendor's firmware from your camera: do not publish it. Logs: installer/log/.\n")
     if kind == "update":
-        return ("OpenLSC update card (indoor camera LSC 3215672)\n"
+        return ("OpenLSC update card (AV130)\n"
                 "================================================\n\n"
-                f"This card writes OpenLSC ({extra}) onto an indoor camera that already runs OpenLSC.\n"
+                f"This card writes OpenLSC ({extra}) onto an AV130 camera that already runs OpenLSC.\n"
                 "The camera's boot loader does it at power-on: it reads the new firmware (usr.sqsh4) from this card and\n"
                 "writes it over the firmware part (APP) of the flash. The settings (CONFIG: Wi-Fi, camera name, stream\n"
                 "password, MQTT) are not touched: the camera comes back on its network as before.\n\n"
@@ -274,7 +273,7 @@ def setup_text(kind, ssid, passphrase, port, solar, extra=""):
                 "2. Keep it powered for 3 minutes. The first minute is the write: do not cut the power then.\n"
                 "3. Check that the camera is back (video, Home Assistant, or  GET fw.version  on port 8091).\n"
                 "4. Power the camera off, take the card out, power it on.\n\n"
-                "WARNING: this card writes whatever indoor camera it is put in at power-on, without asking. Use it only in\n"
+                "WARNING: this card writes whatever camera with this boot loader it is put in at power-on, without asking. Use it only in\n"
                 "the camera whose backup it was built from, and only while that camera runs OpenLSC: a camera with the\n"
                 "original firmware needs the install card (it makes the backup and sets Wi-Fi and the passwords).\n"
                 "The card works once: the firmware deletes ht_recover_fw.conf at boot. For another try, make the card again\n"
@@ -283,7 +282,7 @@ def setup_text(kind, ssid, passphrase, port, solar, extra=""):
                 "come back, the restore card puts the original firmware back: docs/manual/flash-and-restore.md.\n\n"
                 "This card holds a firmware built from your camera's own files: never share it.\n")
     if kind == "backup":
-        return ("OpenLSC backup card (indoor camera LSC 3215672)\n"
+        return ("OpenLSC backup card (AV130)\n"
                 "================================================\n\n"
                 "This card only makes a backup. It writes nothing to the camera.\n\n"
                 "1. Power the camera off, insert this card, power the camera on.\n"
@@ -297,7 +296,7 @@ def setup_text(kind, ssid, passphrase, port, solar, extra=""):
     return ("Camera installer card\n=====================\n\n"
             "1. Insert this card into the camera (stock firmware) and power it on.\n"
             f"2. {join}\n"
-            f"3. Open  http://172.14.10.1/  (indoor camera){solar_url}.\n"
+            f"3. Open  http://172.14.10.1/  (AV130 camera){solar_url}.\n"
             "4. Fill in the settings and press Install. The camera backs up its flash to backup/ on this card first.\n\n"
             "Logs: installer/log/. After a successful run the hooks are renamed to *.done; rename them back to run again.\n"
             "Keep backup/ safe: it is the only copy of this camera's original flash.\n")
@@ -488,10 +487,10 @@ def main():
     if ssid:
         print(f"setup network: {ssid}  password: {passphrase}")
     if args.restore_only:
-        print(f"restore card for {extra}. At power-on it writes the original firmware into ANY indoor camera it is put "
+        print(f"restore card for {extra}. At power-on it writes the original firmware into ANY camera with this boot loader it is put "
               "in: use it only in that camera. It holds the vendor's firmware: do not publish it.")
     if args.update_only:
-        print(f"update card ({extra}). At power-on it writes this OpenLSC image into ANY indoor camera it is put in: use "
+        print(f"update card ({extra}). At power-on it writes this OpenLSC image into ANY camera with this boot loader it is put in: use "
               "it only in the camera it was built for, while that camera runs OpenLSC. Never share it.")
 
 

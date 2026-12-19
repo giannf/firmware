@@ -18,6 +18,8 @@ WORK=$(mktemp -d)
 FIXTURE_SRC=$REPO/tests/fixtures/app_fake
 FIXTURE=$WORK/app_fake
 cp -a "$FIXTURE_SRC" "$FIXTURE"
+mkdir -p "$FIXTURE/modules"
+printf 'stub driver\n' >"$FIXTURE/modules/sensor_gc20c3.ko"
 ln -s libfake.so.1 "$FIXTURE/lib/libfake.so"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
 PASS=0
@@ -48,7 +50,7 @@ rc_is() {
 # --- stubs ----------------------------------------------------------------------------
 S=$WORK/stub
 mkdir -p "$S/smol/build/_deps"
-printf '#!/bin/sh\necho stub ak_rtsp\n' >"$S/ak_rtsp"
+printf '#!/bin/sh\n# OPENLSC_SENSORS=sensor_gc20c3\necho stub ak_rtsp\n' >"$S/ak_rtsp"
 printf '#!/bin/sh\necho stub flash_tool\n' >"$S/flash_tool"
 mkdir -p "$S/relay"
 printf '#!/bin/sh\necho stub camera-relay\n' >"$S/relay/camera-relay"
@@ -233,8 +235,7 @@ check "every record of every model has the 10 fields of format 2" bash -c "
 check "every model file: model= is its name, digests are hex or -" bash -c "
     for f in '$REPO'/kit/models/*.txt; do [ \"\$(sed -n 's/^model=//p' \"\$f\")\" = \"\$(basename \"\$f\" .txt)\" ] || exit 1
         grep -vE '^(#|[a-z_]+=|\$)' \"\$f\" | awk -F'|' '(\$7 != \"-\" && \$7 !~ /^[0-9a-f]{64}\$/) || (\$9 != \"-\" && \$9 !~ /^[0-9a-f]{32}\$/) { bad = 1 } END { exit bad }' || exit 1; done"
-check "no stock APP digest is listed twice in the registry" bash -c "
-    ! cat '$REPO'/kit/models/*.txt | grep -vE '^(#|[a-z_]+=|\$)' | cut -d'|' -f7 | grep -v '^-\$' | sort | uniq -d | grep -q ."
+check "unique SHA-256 and MD5 across all models" awk -f "$REPO/kit/read_stocks.awk" "$REPO"/kit/models/*.txt
 check "no record other than validated/reported/untested" bash -c "
     ! grep -vE '^(#|[a-z_]+=|validated\\||reported\\||untested\\||\$)' '$SH' | grep -q ."
 echo "== camera model (per-model kits)"

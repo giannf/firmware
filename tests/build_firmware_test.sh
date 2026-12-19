@@ -23,6 +23,8 @@ unset OPENLSC_OTA_PUB OPENLSC_OTA_NEXT_PUB     # the caller's own key must not l
 # The repository tracks no symlink: build the fixture's lib/libfake.so link in a throw-away copy.
 FIXTURE=$WORK/app_fake
 cp -a "$FIXTURE_SRC" "$FIXTURE"
+mkdir -p "$FIXTURE/modules"
+printf 'stub driver\n' >"$FIXTURE/modules/sensor_gc20c3.ko"
 ln -s libfake.so.1 "$FIXTURE/lib/libfake.so"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
 PASS=0
@@ -37,7 +39,7 @@ check() {
 
 # Stub binaries (text, so nothing binary is stored in the repository).
 mkdir -p "$WORK/stub"
-printf '#!/bin/sh\necho stub ak_rtsp\n' >"$WORK/stub/ak_rtsp"
+printf '#!/bin/sh\n# OPENLSC_SENSORS=sensor_gc20c3\necho stub ak_rtsp\n' >"$WORK/stub/ak_rtsp"
 mkdir -p "$WORK/stub/relay"
 printf '#!/bin/sh\necho stub camera-relay\n' >"$WORK/stub/relay/camera-relay"
 printf '#!/bin/sh\necho stub flash_tool\n' >"$WORK/stub/flash_tool"
@@ -195,25 +197,21 @@ if AK_RTSP_BIN=$WORK/nonexistent run_build "$WORK/o5c"; then ko "missing ak_rtsp
 check "missing ak_rtsp: clear message" grep -q 'ak_rtsp binary not found' "$WORK/o5c.log"
 
 echo "== 5a. image sensor: the stock APP's sensor driver must be one ak_rtsp knows (firmware/core/sensor.h)"
-check "fixture without a sensor driver: not checked, noted in the report" \
-    grep -q '^image sensor: *not checked' "$WORK/o1/build_report.txt"
-printf '#!/bin/sh\n# OPENLSC_SENSORS=sensor_gc20c3\necho stub ak_rtsp\n' >"$WORK/stub/ak_rtsp_sensors"
-chmod 755 "$WORK/stub/ak_rtsp_sensors"
-cp -a "$FIXTURE" "$WORK/gc20c3"
-mkdir -p "$WORK/gc20c3/modules"
-printf 'stub driver\n' >"$WORK/gc20c3/modules/sensor_gc20c3.ko"
-check "a known sensor driver: built" with_app "$WORK/gc20c3" "$WORK/o5s1" AK_RTSP_BIN="$WORK/stub/ak_rtsp_sensors"
-check "  the report names it" grep -q '^image sensor: *sensor_gc20c3 (supported)' "$WORK/o5s1/build_report.txt"
-cp -a "$WORK/gc20c3" "$WORK/other"
+check "the report names the driver" grep -q '^image sensor: *sensor_gc20c3 (supported)' "$WORK/o1/build_report.txt"
+cp -a "$FIXTURE" "$WORK/other"
+mv "$WORK/other/modules/sensor_gc20c3.ko" "$WORK/saved.ko"
+if with_app "$WORK/other" "$WORK/o5s1"; then ko "missing sensor driver refused"; else ok "missing sensor driver refused"; fi
+check "missing driver diagnostic" grep -q '0 sensor drivers' "$WORK/o5s1.log"
+mv "$WORK/saved.ko" "$WORK/other/modules/sensor_gc20c3.ko"
 mv "$WORK/other/modules/sensor_gc20c3.ko" "$WORK/other/modules/sensor_ov9999.ko"
-if (cd "$WORK" && env APP_EXTRACTED="$WORK/other" FW_DIR="$WORK/o5s2" AK_RTSP_BIN="$WORK/stub/ak_rtsp_sensors" bash "$BUILD" \
+if (cd "$WORK" && env APP_EXTRACTED="$WORK/other" FW_DIR="$WORK/o5s2" bash "$BUILD" \
     --i-understand-untested) >"$WORK/o5s2.log" 2>&1; then
     ko "an unknown sensor driver refused, even with --i-understand-untested"
 else ok "an unknown sensor driver refused, even with --i-understand-untested"; fi
 check "  message names the sensor and the known ones" grep -q 'image sensor (sensor_ov9999) is not supported by this ak_rtsp (it knows: sensor_gc20c3)' "$WORK/o5s2.log"
-if with_app "$WORK/gc20c3" "$WORK/o5s3"; then ko "an ak_rtsp without the sensor list refused"; else ok "an ak_rtsp without the sensor list refused"; fi
-cp "$WORK/gc20c3/modules/sensor_gc20c3.ko" "$WORK/other/modules/"
-if with_app "$WORK/other" "$WORK/o5s4" AK_RTSP_BIN="$WORK/stub/ak_rtsp_sensors"; then ko "two sensor drivers refused"; else ok "two sensor drivers refused"; fi
+if with_app "$FIXTURE" "$WORK/o5s3" AK_RTSP_BIN="$WORK/stub/flash_tool"; then ko "an ak_rtsp without the sensor list refused"; else ok "an ak_rtsp without the sensor list refused"; fi
+cp "$FIXTURE/modules/sensor_gc20c3.ko" "$WORK/other/modules/"
+if with_app "$WORK/other" "$WORK/o5s4"; then ko "two sensor drivers refused"; else ok "two sensor drivers refused"; fi
 
 echo "== 5b. time64 machine code gate on the installed binaries"
 if AK_RTSP_BIN=$WORK/stub/ak_rtsp run_build "$WORK/o5e" OPENLSC_ALLOW_UNCHECKED_TIME64=0; then

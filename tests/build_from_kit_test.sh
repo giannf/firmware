@@ -21,6 +21,8 @@ WORK=$(mktemp -d)
 # The repository tracks no symlink: build the fixture's lib/libfake.so link in a throw-away copy.
 FIXTURE=$WORK/app_fake
 cp -a "$FIXTURE_SRC" "$FIXTURE"
+mkdir -p "$FIXTURE/modules"
+printf 'stub driver\n' >"$FIXTURE/modules/sensor_gc20c3.ko"
 ln -s libfake.so.1 "$FIXTURE/lib/libfake.so"
 trap '[ -n "${KEEP:-}" ] || { chmod -R u+rwX "$WORK" 2>/dev/null; rm -rf "$WORK"; }' EXIT
 PASS=0
@@ -36,7 +38,7 @@ check() {
 # --- stubs and a test kit -------------------------------------------------------------------
 S=$WORK/stub
 mkdir -p "$S/smol/build/_deps"
-printf '#!/bin/sh\necho stub ak_rtsp\n' >"$S/ak_rtsp"
+printf '#!/bin/sh\n# OPENLSC_SENSORS=sensor_gc20c3\necho stub ak_rtsp\n' >"$S/ak_rtsp"
 printf '#!/bin/sh\necho stub flash_tool\n' >"$S/flash_tool"
 mkdir -p "$S/relay"
 printf '#!/bin/sh\necho stub camera-relay\n' >"$S/relay/camera-relay"

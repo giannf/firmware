@@ -446,19 +446,19 @@ case "$STOCK_BLOCK" in *[!0-9]*) die "unreadable squashfs block size '$STOCK_BLO
 # Image sensor. The stock APP carries the one sensor driver its camera needs (modules/sensor_<name>.ko, which its
 # sensor_driver.sh loads); ak_rtsp knows a list of sensors (the OPENLSC_SENSORS=... marker, firmware/core/sensor.h) and
 # starts no video with another. Refused here, before an image that cannot stream is made, even with
-# --i-understand-untested. An APP tree without any sensor driver (a test fixture) is not checked.
-SENSOR_NOTE="not checked (no modules/sensor_*.ko in the stock APP)"
-mapfile -t SENSOR_KOS < <(find "$APP_EXTRACTED/modules" -maxdepth 1 -name 'sensor_*.ko' 2>/dev/null | LC_ALL=C sort)
-if [ "${#SENSOR_KOS[@]}" -gt 0 ]; then
-    [ "${#SENSOR_KOS[@]}" = 1 ] || die "the stock APP carries ${#SENSOR_KOS[@]} sensor drivers ($(basename -a "${SENSOR_KOS[@]}" | tr '\n' ' ')): OpenLSC expects exactly one"
-    SENSOR_MOD="$(basename "${SENSOR_KOS[0]}" .ko)"
-    KNOWN_SENSORS="$(LC_ALL=C grep -ao 'OPENLSC_SENSORS=[a-z0-9_ ]*' "$BINARY" | head -1 | cut -d= -f2)"
-    [ -n "$KNOWN_SENSORS" ] || die "$BINARY carries no sensor list (OPENLSC_SENSORS=): not an ak_rtsp of this version"
-    case " $KNOWN_SENSORS " in
-        *" $SENSOR_MOD "*) SENSOR_NOTE="$SENSOR_MOD (supported)" ;;
-        *) die "the camera's image sensor ($SENSOR_MOD) is not supported by this ak_rtsp (it knows: $KNOWN_SENSORS): an image built from this APP would start without video. Adding a sensor: docs/compatible-cameras.md (Adding a new model)" ;;
-    esac
-fi
+# --i-understand-untested.
+shopt -s nullglob
+SENSOR_KOS=("$APP_EXTRACTED"/modules/sensor_*.ko)
+shopt -u nullglob
+[ "${#SENSOR_KOS[@]}" = 1 ] || die "the stock APP carries ${#SENSOR_KOS[@]} sensor drivers: OpenLSC expects exactly one modules/sensor_*.ko"
+[ -f "${SENSOR_KOS[0]}" ] && [ -s "${SENSOR_KOS[0]}" ] && [ ! -L "${SENSOR_KOS[0]}" ] || die "invalid stock sensor driver: ${SENSOR_KOS[0]}"
+SENSOR_MOD="$(basename "${SENSOR_KOS[0]}" .ko)"
+KNOWN_SENSORS="$(LC_ALL=C grep -ao 'OPENLSC_SENSORS=[a-z0-9_ ]*' "$BINARY" | head -1 | cut -d= -f2)" || die "cannot read sensor list from $BINARY"
+[ -n "$KNOWN_SENSORS" ] || die "$BINARY carries no sensor list (OPENLSC_SENSORS=): not an ak_rtsp of this version"
+case " $KNOWN_SENSORS " in
+    *" $SENSOR_MOD "*) SENSOR_NOTE="$SENSOR_MOD (supported)" ;;
+    *) die "the camera's image sensor ($SENSOR_MOD) is not supported by this ak_rtsp (it knows: $KNOWN_SENSORS): an image built from this APP would start without video. Adding a sensor: docs/compatible-cameras.md (Adding a new model)" ;;
+esac
 echo "Image sensor: $SENSOR_NOTE"
 
 # Hardware verdict against supported_hardware.txt.

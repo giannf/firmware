@@ -90,6 +90,13 @@ check "a card from the indoor stock APP builds with the same registry" bcm --dir
 check "  it does not list the second model's stock APP" bash -c "! grep -q \"\$(md5sum '$W/in/other.bin' | cut -d' ' -f1)\" '$W/m2/installer/payload/indoor/facts'"
 check "a backup card lists the stock APPs of every model" bcm --dir "$W/m3" --backup-only "${COMMON[@]}"
 check "  both models in its facts" bash -c "grep -q 'Test Outdoor 2K' '$W/m3/installer/payload/indoor/facts' && grep -q 'LSC Smart Indoor 1080p 3215672.3' '$W/m3/installer/payload/indoor/facts'"
+for field in 7 9; do
+    awk -F'|' -v field="$field" 'BEGIN { OFS="|"; print "supported_hardware_format=2"; print "model=bad" }
+        /^validated\|/ { if (field == 7) $9 = "-"; else $7 = "-"; print; exit }' "$W/models/lsc-indoor-1080p-ak3918.txt" >"$W/models/bad.txt"
+    if bcm --dir "$W/dup$field" --backup-only "${COMMON[@]}" >"$W/dup.log" 2>&1; then ko "duplicate digest $field"; else
+        check "reject duplicate stock digest in field $field" grep -q 'duplicate APP' "$W/dup.log"
+    fi
+done
 printf 'supported_hardware_format=2\nmodel=bad\nuntested|old format|x|-|-|-|-|-\n' >"$W/models/bad.txt"
 mkdir "$W/m4"
 if bcm --dir "$W/m4" --backup-only "${COMMON[@]}" >"$W/m4.log" 2>&1; then ko "a record without the 10 fields refused"; else ok "a record without the 10 fields refused"; fi
@@ -144,7 +151,7 @@ check "  no kernel or system part: no uImage, no root.sqsh4" bash -c "[ -z \"\$(
 check "  no backup folder on the card: no CONFIG, no other partition, no MD5SUMS, no INFO.txt" bash -c "[ ! -e '$W/r1/backup' ] && [ -z \"\$(find '$W/r1' -name 'mtd*' -o -name MD5SUMS -o -name INFO.txt)\" ] && ! find '$W/r1' -type f -exec cmp -s '$W/bk/indoor-0200005e1002/mtd6-CONFIG.bin' {} \\; -print | grep -q ."
 check "  no flash_tool and no Linux-side restore script on the card" bash -c "[ -z \"\$(find '$W/r1' -name 'flash_tool*' -o -name 'restore*')\" ]"
 check "  the APP is on the card once (usr.sqsh4 only)" bash -c "[ \"\$(find '$W/r1' -type f -exec cmp -s '$W/in/stock.bin' {} \\; -print | wc -l)\" = 1 ]"
-check "  SETUP.txt: the camera, power-on, APP only, settings not restored, any camera, works once, UART" bash -c "grep -q 'MAC 02:00:00:5e:10:02' '$W/r1/SETUP.txt' && grep -q 'boot loader' '$W/r1/SETUP.txt' && grep -q 'settings (CONFIG) are not touched' '$W/r1/SETUP.txt' && grep -q 'whatever indoor camera' '$W/r1/SETUP.txt' && grep -q 'works once' '$W/r1/SETUP.txt' && grep -q 'flash-and-restore.md' '$W/r1/SETUP.txt' && grep -q 'http://172.14.10.1/' '$W/r1/SETUP.txt'"
+check "  SETUP.txt: the camera, power-on, APP only, settings not restored, any camera, works once, UART" bash -c "grep -q 'MAC 02:00:00:5e:10:02' '$W/r1/SETUP.txt' && grep -q 'boot loader' '$W/r1/SETUP.txt' && grep -q 'settings (CONFIG) are not touched' '$W/r1/SETUP.txt' && grep -q 'whatever camera with this boot loader' '$W/r1/SETUP.txt' && grep -q 'works once' '$W/r1/SETUP.txt' && grep -q 'flash-and-restore.md' '$W/r1/SETUP.txt' && grep -q 'http://172.14.10.1/' '$W/r1/SETUP.txt'"
 check "  hooks and the page, no image, no solar, no *.bin at the root" bash -c "[ -f '$W/r1/hostapd' ] && [ -f '$W/r1/_ht_ap_mode.conf' ] && [ -f '$W/r1/OPENLSC_MAINTENANCE' ] && [ -f '$W/r1/installer/bin/setupd' ] && [ ! -e '$W/r1/installer/payload/indoor/app.squashfs' ] && [ ! -e '$W/r1/test_shell' ] && [ -z \"\$(find '$W/r1' -maxdepth 1 -name '*.bin')\" ]"
 check "  MANIFEST lists every file" bash -c "cd '$W/r1' && [ \"\$(find . -type f ! -name MANIFEST.txt | wc -l)\" = \"\$(grep -c '^[0-9a-f]\{64\}  ' installer/MANIFEST.txt)\" ]"
 mkdir "$W/r1b"
@@ -191,7 +198,7 @@ check "  usr.sqsh4 is the image, byte for byte" cmp -s "$W/in/fw/ak_rtsp_firmwar
 check "  nothing that runs on the camera: no hooks, no maintenance flag, no setup page, no flash_tool, no facts" bash -c "[ -z \"\$(find '$W/up1' -name hostapd -o -name '_ht_ap_mode.conf' -o -name '*_MAINTENANCE' -o -name setupd -o -name 'flash_tool*' -o -name facts -o -name '*.sh' -o -name test_shell)\" ]"
 check "  exactly: ht_recover_fw.conf, usr.sqsh4, SETUP.txt, installer/MANIFEST.txt" bash -c "[ \"\$(cd '$W/up1' && find . -type f | sort | tr '\n' ' ')\" = './SETUP.txt ./ht_recover_fw.conf ./installer/MANIFEST.txt ./usr.sqsh4 ' ]"
 check "  the stock APP itself is not on the card" bash -c "! find '$W/up1' -type f -exec cmp -s '$W/in/stock.bin' {} \\; -print | grep -q ."
-check "  SETUP.txt: OpenLSC only, settings kept, any camera, works once, restore card, never share" bash -c "grep -q 'already runs OpenLSC' '$W/up1/SETUP.txt' && grep -q 'are not touched' '$W/up1/SETUP.txt' && grep -q 'whatever indoor camera' '$W/up1/SETUP.txt' && grep -q 'works once' '$W/up1/SETUP.txt' && grep -q 'flash-and-restore.md' '$W/up1/SETUP.txt' && grep -q 'never share it' '$W/up1/SETUP.txt' && grep -q '$UV' '$W/up1/SETUP.txt'"
+check "  SETUP.txt: OpenLSC only, settings kept, any camera, works once, restore card, never share" bash -c "grep -q 'already runs OpenLSC' '$W/up1/SETUP.txt' && grep -q 'are not touched' '$W/up1/SETUP.txt' && grep -q 'whatever camera with this boot loader' '$W/up1/SETUP.txt' && grep -q 'works once' '$W/up1/SETUP.txt' && grep -q 'flash-and-restore.md' '$W/up1/SETUP.txt' && grep -q 'never share it' '$W/up1/SETUP.txt' && grep -q '$UV' '$W/up1/SETUP.txt'"
 check "  MANIFEST: the image's md5, the version, every file" bash -c "grep -q \"md5 \$(md5sum '$W/up1/usr.sqsh4' | cut -d' ' -f1)\" '$W/up1/installer/MANIFEST.txt' && grep -q '$UV' '$W/up1/installer/MANIFEST.txt' && [ \"\$(grep -c '^[0-9a-f]\{64\}  ' '$W/up1/installer/MANIFEST.txt')\" = 3 ]"
 mkdir "$W/up2"
 check "a second update card builds" bc --dir "$W/up2" --update-only --indoor-stock "$W/in/stock.bin" --indoor-build "$W/in/fw" "${UP[@]}"
