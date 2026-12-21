@@ -29,7 +29,9 @@ struct motor_message { int status, pos, speed_step, speed_angle, steps_one_circl
 struct motor_reset_data { int total_steps, cur_step; };
 #define MOTOR_IS_RUNNING 1
 
+#ifndef PTZ_FILE
 #define PTZ_FILE     "/etc/config/openlsc/ptz"
+#endif
 #define RUN_KEEP_MS  1500
 #define PAUSE_MS     3000
 #define RESET_MAX_MS 90000
@@ -49,6 +51,8 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static int g_fd[2] = { -1, -1 };
 static int g_calibrated;
+static int g_sleeping;
+static int64_t g_worker_started;
 static state_t g_state = ST_NONE;
 static req_t g_req;
 static int g_req_target[2]; /* REQ_GOTO: motor positions */
@@ -69,43 +73,63 @@ static int axis_pos(int a, int *running)
 {
     struct motor_message m;
     memset(&m, 0, sizeof(m));
-    if (ioctl(g_fd[a], MOTOR_GET_STATUS, &m) < 0) return -1;
+    if (ioctl(g_fd[a], MOTOR_GET_STATUS, &m) < 0) {
+        printf("[ptz] motor%d status: %s\n", a, strerror(errno));
+        return -1;
+    }
     if (running) *running = m.status == MOTOR_IS_RUNNING;
     return m.pos;
 }
 
-static void axis_stop(int a)
+static int axis_stop(int a)
 {
     int v = 0;
-    ioctl(g_fd[a], MOTOR_STOP, &v); /* returns once the motor has stopped */
+    if (ioctl(g_fd[a], MOTOR_STOP, &v) == 0) return 0;
+    printf("[ptz] motor%d stop: %s\n", a, strerror(errno));
+    return -1;
 }
 
-static void axis_to(int a, int target)
+static int axis_to(int a, int target)
 {
     int running = 0, pos = axis_pos(a, &running);
-    if (pos < 0) return;
+    if (pos < 0) return -1;
     if (running) {
-        axis_stop(a);
-        pos = axis_pos(a, NULL);
+        if (axis_stop(a) < 0 || (pos = axis_pos(a, NULL)) < 0) return -1;
     }
     int d = target - pos;
-    if (d && ioctl(g_fd[a], MOTOR_MOVE_LIMIT, &d) < 0) printf("[ptz] motor%d move %d: %s\n", a, d, strerror(errno));
+    if (d && ioctl(g_fd[a], MOTOR_MOVE_LIMIT, &d) < 0) {
+        printf("[ptz] motor%d move %d: %s\n", a, d, strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
 static int any_running(void)
 {
     int r0 = 0, r1 = 0;
-    axis_pos(TILT, &r0);
-    axis_pos(PAN, &r1);
+    if (axis_pos(TILT, &r0) < 0 || axis_pos(PAN, &r1) < 0) return -1;
     return r0 || r1;
 }
 
-/* Called by the worker only, without the lock. */
-static void save_position(int force)
+/* Only the motor worker changes the saved coordinates. Never restore an old
+ * coordinate frame after the driver has lost its reference. */
+static void invalidate_position(void)
+{
+    g_saved[PAN] = g_saved[TILT] = -1;
+    if (unlink(PTZ_FILE) < 0 && errno != ENOENT)
+        printf("[ptz] cannot remove stale position: %s\n", strerror(errno));
+}
+
+/* Keep the worker busy through the atomic write. A storage error does not
+ * lose the current motor reference, but an older position is unsafe on wake. */
+static int save_position(int force)
 {
     int p = axis_pos(PAN, NULL), t = axis_pos(TILT, NULL);
-    if (p < 0 || t < 0) return;
-    if (!force && p == g_saved[PAN] && t == g_saved[TILT]) return;
+    if (p < PTZ_PAN_MIN || p > PTZ_PAN_MAX || t < PTZ_TILT_MIN || t > PTZ_TILT_MAX) {
+        printf("[ptz] invalid final position: pan %d tilt %d\n", p, t);
+        return -1;
+    }
+    if (!force && p == g_saved[PAN] && t == g_saved[TILT]) return 0;
     char buf[48];
     int n = ptz_state_format(p, t, buf, sizeof(buf));
     if (n > 0 && cfg_write_atomic(PTZ_FILE, buf, (size_t)n) == 0) {
@@ -113,13 +137,15 @@ static void save_position(int force)
         g_saved[TILT] = t;
     } else {
         printf("[ptz] saving the position failed: %s\n", strerror(errno));
+        invalidate_position();
     }
+    return 0;
 }
 
 static int calibrate(void)
 {
     for (int a = TILT; a <= PAN; a++) {
-        axis_stop(a);
+        if (axis_stop(a) < 0) return -1;
         struct motor_reset_data rd = { -1, -1 };
         md_pause(PAUSE_MS);
         if (ioctl(g_fd[a], MOTOR_RESET, &rd) < 0) {
@@ -133,20 +159,28 @@ static int calibrate(void)
             usleep(100000);
             if (axis_pos(a, &running) < 0) return -1;
         }
+        if (running) {
+            printf("[ptz] motor%d homing timed out\n", a);
+            return -1;
+        }
         int speed = AX[a].speed;
-        ioctl(g_fd[a], MOTOR_SPEED_STEP, &speed);
-        printf("[ptz] motor%d homed: total %d, now at %d\n", a, rd.total_steps, axis_pos(a, NULL));
-        if (running) return -1;
+        if (ioctl(g_fd[a], MOTOR_SPEED_STEP, &speed) < 0) {
+            printf("[ptz] motor%d speed: %s\n", a, strerror(errno));
+            return -1;
+        }
     }
-    /* Middle of both usable ranges (the tilt's RESET middle, 800, looks at the ceiling). */
-    axis_to(TILT, (PTZ_TILT_MIN + PTZ_TILT_MAX) / 2);
-    axis_to(PAN, AX[PAN].middle);
+    /* The tilt's RESET middle, 800, looks at the ceiling. */
+    if (axis_to(TILT, (PTZ_TILT_MIN + PTZ_TILT_MAX) / 2) < 0 ||
+        axis_to(PAN, AX[PAN].middle) < 0) return -1;
     int64_t until = now_ms() + 30000;
-    while (any_running() && now_ms() < until) {
+    while (now_ms() < until) {
+        int moving = any_running();
+        if (moving <= 0) return moving;
         md_pause(PAUSE_MS);
         usleep(100000);
     }
-    return 0;
+    printf("[ptz] centering timed out\n");
+    return -1;
 }
 
 static void *worker(void *arg)
@@ -155,6 +189,7 @@ static void *worker(void *arg)
     pthread_mutex_lock(&g_lock);
     for (;;) {
         while (g_req == REQ_NONE) pthread_cond_wait(&g_cond, &g_lock);
+        g_worker_started = now_ms();
         req_t r = g_req;
         g_req = REQ_NONE;
         int target[2] = { g_req_target[0], g_req_target[1] };
@@ -165,10 +200,15 @@ static void *worker(void *arg)
             g_run_dir[0] = g_run_dir[1] = 0;
             pthread_mutex_unlock(&g_lock);
             int ok = calibrate() == 0;
-            if (ok) save_position(1);
+            if (ok) ok = save_position(1) == 0;
+            if (!ok) {
+                axis_stop(TILT);
+                axis_stop(PAN);
+                invalidate_position();
+            }
             md_pause(PAUSE_MS);
             pthread_mutex_lock(&g_lock);
-            if (ok) g_calibrated = 1;
+            g_calibrated = ok;
             g_state = g_calibrated ? ST_IDLE : ST_UNCAL;
             printf("[ptz] calibration %s\n", ok ? "done" : "failed");
             continue;
@@ -178,16 +218,13 @@ static void *worker(void *arg)
         g_run_dir[0] = g_run_dir[1] = 0;
         pthread_mutex_unlock(&g_lock);
         md_pause(PAUSE_MS);
-        if (r == REQ_STOP) {
-            axis_stop(TILT);
-            axis_stop(PAN);
-        } else if (r == REQ_GOTO) {
-            axis_to(TILT, target[TILT]);
-            axis_to(PAN, target[PAN]);
-        } else { /* REQ_RUN */
-            for (int a = TILT; a <= PAN; a++) {
-                if (dir[a]) axis_to(a, dir[a] > 0 ? AX[a].max : AX[a].min);
-                else axis_stop(a);
+        int failed = 0;
+        for (int a = TILT; a <= PAN; a++) {
+            if (r == REQ_STOP || (r == REQ_RUN && !dir[a]))
+                failed |= axis_stop(a) < 0;
+            else {
+                int dest = r == REQ_GOTO ? target[a] : (dir[a] > 0 ? AX[a].max : AX[a].min);
+                failed |= axis_to(a, dest) < 0;
             }
         }
         pthread_mutex_lock(&g_lock);
@@ -197,33 +234,70 @@ static void *worker(void *arg)
             g_run_until = now_ms() + RUN_KEEP_MS;
         }
 
+        int64_t deadline = now_ms() + 30000; /* longest travel is under 13 s */
         /* Wait for the move to end, a new request, or the hold to lapse. */
         for (;;) {
-            if (g_req != REQ_NONE) break;
-            if ((g_run_dir[0] || g_run_dir[1]) && now_ms() > g_run_until) {
-                g_run_dir[0] = g_run_dir[1] = 0;
-                pthread_mutex_unlock(&g_lock);
+            if (!failed && g_req != REQ_NONE) break;
+            int expired = (g_run_dir[0] || g_run_dir[1]) && now_ms() > g_run_until;
+            if (expired) g_run_dir[0] = g_run_dir[1] = 0;
+            pthread_mutex_unlock(&g_lock);
+            if (expired) {
+                failed |= axis_stop(TILT) < 0;
+                failed |= axis_stop(PAN) < 0;
+            }
+            md_pause(PAUSE_MS);
+            int moving = failed ? -1 : any_running();
+            if (moving < 0 || (moving && now_ms() >= deadline)) {
+                printf("[ptz] motor command failed or travel timed out\n");
                 axis_stop(TILT);
                 axis_stop(PAN);
+                invalidate_position();
                 pthread_mutex_lock(&g_lock);
+                g_calibrated = 0;
+                g_state = ST_UNCAL;
+                if (g_req != REQ_CALIBRATE) g_req = REQ_NONE;
                 break;
             }
-            pthread_mutex_unlock(&g_lock);
-            md_pause(PAUSE_MS);
-            int moving = any_running();
             if (moving) usleep(50000);
             pthread_mutex_lock(&g_lock);
             if (!moving) break;
         }
         if (g_req != REQ_NONE) continue;
+        if (!g_calibrated) {
+            g_state = ST_UNCAL;
+            continue;
+        }
         g_run_dir[0] = g_run_dir[1] = 0;
-        g_state = ST_IDLE;
         pthread_mutex_unlock(&g_lock);
         md_pause(PAUSE_MS);
-        save_position(0);
+        int valid = save_position(0) == 0;
+        if (!valid) invalidate_position();
         pthread_mutex_lock(&g_lock);
+        if (!valid && g_req != REQ_CALIBRATE) g_req = REQ_NONE;
+        g_calibrated = valid;
+        g_state = valid ? ST_IDLE : ST_UNCAL;
     }
     return NULL;
+}
+
+static int restore_position(int pos[2])
+{
+    char buf[128];
+    int fd = open(PTZ_FILE, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        if (errno != ENOENT) printf("[ptz] opening position: %s\n", strerror(errno));
+        return 0;
+    }
+    ssize_t n = read(fd, buf, sizeof(buf));
+    if (n < 0) printf("[ptz] reading position: %s\n", strerror(errno));
+    close(fd);
+    if (n < 0) return 0;
+    if ((size_t)n < sizeof(buf) && !memchr(buf, 0, (size_t)n)) {
+        buf[n] = 0;
+        if (ptz_state_parse(buf, &pos[PAN], &pos[TILT]) == 0) return 1;
+    }
+    printf("[ptz] invalid saved position\n");
+    return 0;
 }
 
 void ptz_init(void)
@@ -238,31 +312,59 @@ void ptz_init(void)
         }
     }
     int pos[2] = { AX[TILT].middle, AX[PAN].middle };
-    char buf[128] = "";
-    int fd = open(PTZ_FILE, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        ssize_t n = read(fd, buf, sizeof(buf) - 1);
-        close(fd);
-        buf[n > 0 ? n : 0] = 0;
-    }
-    int p, t;
-    if (ptz_state_parse(buf, &p, &t) == 0) {
-        pos[PAN] = p;
-        pos[TILT] = t;
-        g_saved[PAN] = p;
-        g_saved[TILT] = t;
-        g_calibrated = 1;
-    }
+    int restored = restore_position(pos);
     for (int a = TILT; a <= PAN; a++) {
         struct motor_parm parm = { pos[a], AX[a].speed, 4096, AX[a].total, AX[a].boundary };
-        if (ioctl(g_fd[a], MOTOR_PARM, &parm) < 0) printf("[ptz] motor%d parameters: %s\n", a, strerror(errno));
+        if (ioctl(g_fd[a], MOTOR_PARM, &parm) < 0) {
+            printf("[ptz] motor%d parameters: %s\n", a, strerror(errno));
+            restored = 0;
+        }
     }
+    pthread_mutex_lock(&g_lock);
+    g_calibrated = restored;
+    if (restored) memcpy(g_saved, pos, sizeof(g_saved));
     g_state = g_calibrated ? ST_IDLE : ST_UNCAL;
     printf("[ptz] pan %d tilt %d (%s)\n", axis_pos(PAN, NULL), axis_pos(TILT, NULL),
            g_calibrated ? "saved position" : "uncalibrated: SET ptz.calibrate 1");
     pthread_t th;
     if (pthread_create(&th, NULL, worker, NULL) == 0) pthread_detach(th);
     else g_state = ST_NONE;
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* Two 90 s reset windows, 30 s to centre, plus margin for driver
+ * calls and the final write. A wedged driver must not flatten the battery. */
+#define PTZ_DRAIN_MS 240000
+int ptz_prepare_sleep(int drain)
+{
+    pthread_mutex_lock(&g_lock);
+    int64_t until = now_ms() + PTZ_DRAIN_MS;
+    while (g_req != REQ_NONE || g_state == ST_MOVING || g_state == ST_CALIBRATING) {
+        int64_t now = now_ms();
+        if (now >= until || ((g_state == ST_MOVING || g_state == ST_CALIBRATING) &&
+                             now - g_worker_started >= PTZ_DRAIN_MS)) {
+            printf("[ptz] worker stalled, proceeding with sleep without a confirmed position\n");
+            break;
+        }
+        if (!drain) {
+            pthread_mutex_unlock(&g_lock);
+            return 0;
+        }
+        g_sleeping = 1;
+        pthread_mutex_unlock(&g_lock);
+        usleep(100000);
+        pthread_mutex_lock(&g_lock);
+    }
+    g_sleeping = 1;
+    pthread_mutex_unlock(&g_lock);
+    return 1;
+}
+
+void ptz_cancel_sleep(void)
+{
+    pthread_mutex_lock(&g_lock);
+    g_sleeping = 0;
+    pthread_mutex_unlock(&g_lock);
 }
 
 static const char *state_name(state_t s)
@@ -300,6 +402,10 @@ int ptz_ctl_set(const char *key, const char *val, char *msg, size_t cap)
     int rc = 1;
     if (g_state == ST_NONE) {
         snprintf(msg, cap, "ERR %s: this camera has no pan/tilt", key);
+    } else if (g_sleeping && (strcmp(key, "ptz.stop") || g_state != ST_MOVING)) {
+        snprintf(msg, cap, "ERR %s: sleeping", key);
+    } else if (g_state == ST_CALIBRATING || g_req == REQ_CALIBRATE) {
+        snprintf(msg, cap, "ERR %s: calibrating", key);
     } else if (!strcmp(key, "ptz.calibrate")) {
         if (strcmp(val, "1")) snprintf(msg, cap, "ERR ptz.calibrate want 1");
         else {
@@ -308,8 +414,6 @@ int ptz_ctl_set(const char *key, const char *val, char *msg, size_t cap)
             snprintf(msg, cap, "OK ptz.calibrate=1");
             rc = 0;
         }
-    } else if (g_state == ST_CALIBRATING) {
-        snprintf(msg, cap, "ERR %s: calibrating", key);
     } else if (!strcmp(key, "ptz.stop")) {
         if (strcmp(val, "1")) snprintf(msg, cap, "ERR ptz.stop want 1");
         else {
@@ -350,6 +454,11 @@ int ptz_ctl_set(const char *key, const char *val, char *msg, size_t cap)
                 /* From where the motors are going, so that quick nudges add up. */
                 int base_p = g_req == REQ_GOTO ? g_req_target[PAN] : axis_pos(PAN, NULL);
                 int base_t = g_req == REQ_GOTO ? g_req_target[TILT] : axis_pos(TILT, NULL);
+                if (base_p < 0 || base_t < 0) {
+                    snprintf(msg, cap, "ERR ptz.move: position unreadable");
+                    pthread_mutex_unlock(&g_lock);
+                    return 1;
+                }
                 target[PAN] = base_p + dp;
                 target[TILT] = base_t + dt;
             } else {
@@ -381,6 +490,8 @@ void ptz_ctl_list(void (*emit)(void *arg, const char *line), void *arg)
 #else
 #include <string.h>
 void ptz_init(void) {}
+int ptz_prepare_sleep(int drain) { (void)drain; return 1; }
+void ptz_cancel_sleep(void) {}
 int  ptz_ctl_get(const char *key, char *out, size_t cap) { (void)key; (void)out; (void)cap; return -1; }
 int  ptz_ctl_set(const char *key, const char *val, char *msg, size_t cap) { (void)key; (void)val; (void)msg; (void)cap; return -1; }
 void ptz_ctl_list(void (*emit)(void *arg, const char *line), void *arg) { (void)emit; (void)arg; }
