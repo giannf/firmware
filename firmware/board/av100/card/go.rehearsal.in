@@ -71,8 +71,18 @@ cp $R/ak_rtsp /usr/bin/ak_rtsp; cp $R/hbfeed /usr/bin/hbfeed; cp $R/osl /usr/bin
 chmod 755 /usr/bin/ak_rtsp /usr/bin/hbfeed /usr/bin/osl /usr/bin/camera-relay
 cp $R/erased-128k /usr/share/openlsc/erased-128k; cp $R/rescue.md5 /etc/openlsc/rescue.md5
 cp $R/main.sh /tmp/openlsc-main.sh; chmod 755 /tmp/openlsc-main.sh
+# Person detection (compose.py --npu): stock's own app_media and model stay in its ramfs, so link them where the helper
+# looks for them instead of copying 2 MB into RAM.
+if [ -f $R/openlsc_npu ]; then
+    mkdir -p /usr/lib/openlsc_npu
+    cp $R/openlsc_npu /usr/bin/openlsc_npu && chmod 755 /usr/bin/openlsc_npu || exit 1
+    ln -sf /bin/app_media /usr/lib/openlsc_npu/app_media
+    ln -sf /sbin/svp_param.bin /usr/lib/openlsc_npu/svp_param.bin
+fi
 mount -t tmpfs -o size=256k,mode=0700 none /etc/config/openlsc
 [ -f $R/short_boots ] && cp $R/short_boots /etc/config/openlsc/.short_boots
+# Motion and person settings (enabled=, sensitivity=, preroll=, person=, person_threshold=) from openlsc/md on the card.
+[ -f $C/openlsc/md ] && cp $C/openlsc/md /etc/config/openlsc/md
 log "handover $n: stock stopped, programs copied; handing over to main.sh (rehearsal)"
 kill9 hbfeed.reh
 OPENLSC_REHEARSAL=1 /tmp/openlsc-main.sh &

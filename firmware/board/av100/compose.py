@@ -31,7 +31,8 @@ Outputs (default: build/av100/app2-candidate/, git-ignored; it holds proprietary
                   (not for a stock version whose image has not run on hardware, see STOCK_VERSIONS)
   ramfs/          the new initrd, unpacked as newc members (for review)
   card-flash/     card contents for the one-shot installer (test_shell/go, flash/, openlsc/); same condition as flash-full.bin
-  card-rehearsal/ card contents for the rehearsal on a stock boot (no flash writes)
+  card-rehearsal/ card contents for the rehearsal on a stock boot (no flash writes); with --npu also the person
+                  detection helper (openlsc_npu), which uses the stock boot's own app_media and model
   MANIFEST.txt    input and output hashes, the file changes and the size checks
 
 Writing any of this to the camera needs the owner's separate, explicit permission.
@@ -399,6 +400,8 @@ def main():
         (cr / "test_shell").mkdir(parents=True); (cr / "rehearsal").mkdir()
         rfiles = {"ak_rtsp": ak, "hbfeed": hb, "osl": osl, "camera-relay": relay, "main.sh": main_sh,
                   "erased-128k": b"\xff" * 0x20000, "rescue.md5": allow}
+        if npu:
+            rfiles["openlsc_npu"] = npu  # go links the stock app_media and model, which a rehearsal boot still has
         for n, b in rfiles.items():
             (cr / "rehearsal" / n).write_bytes(b)
         (cr / "rehearsal/MD5SUMS").write_text("".join(f"{md5(b)} {n}\n" for n, b in rfiles.items()))

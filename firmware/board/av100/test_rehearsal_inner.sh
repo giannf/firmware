@@ -81,3 +81,38 @@ reject "seventh attempt"
 reject "cap still enforced"
 rm "$LOG"
 boot 1
+
+# Person detection: the helper is a checked payload and is linked to stock's own app_media and model.
+# shellcheck disable=SC2016 # The generated script expands its own arguments.
+sed -e "s/@FILES@/$files openlsc_npu/" -e 's/^kill9() .*/kill9() { echo "$1" >> \/tmp\/stops; }/' \
+    -e 's/^mount .*/:/' -e 's/k -lt 400/k -lt 1/' -e 's/sleep 3; k=/sleep 0; k=/' \
+    /t/card/go.rehearsal.in > /tmp/go_npu
+setup_npu() {
+    setup
+    printf '#!/bin/sh\nexit 0\n' > "$R/openlsc_npu"
+    (cd "$R"; md5sum openlsc_npu) >> "$R/MD5SUMS"
+}
+rm -rf /usr/bin/openlsc_npu /usr/lib/openlsc_npu
+setup; boot 1
+[ ! -e /usr/bin/openlsc_npu ] && [ ! -e /usr/lib/openlsc_npu ] || fail "helper installed without --npu"
+echo "ok   no helper without --npu"
+setup_npu; echo bad >> "$R/openlsc_npu"; reject "corrupt helper" /tmp/go_npu
+[ ! -e /usr/bin/openlsc_npu ] || fail "corrupt helper installed"
+setup_npu; rm "$R/openlsc_npu"; reject "missing helper" /tmp/go_npu
+setup_npu
+rm -f /tmp/stops /tmp/started
+sh /tmp/go_npu >/dev/null 2>&1 || fail "helper boot"
+i=0; while [ ! -s /tmp/started ]; do i=$((i + 1)); [ "$i" -lt 100 ] || fail "helper handover"; usleep 20000; done
+[ -x /usr/bin/openlsc_npu ] && [ -L /usr/lib/openlsc_npu/app_media ] && [ -L /usr/lib/openlsc_npu/svp_param.bin ] || fail "helper links"
+[ "$(ls -l /usr/lib/openlsc_npu/app_media | awk '{print $NF}')" = /bin/app_media ] &&
+    [ "$(ls -l /usr/lib/openlsc_npu/svp_param.bin | awk '{print $NF}')" = /sbin/svp_param.bin ] || fail "helper link targets"
+echo "ok   helper installed and linked to the stock app_media and model"
+
+# Motion and person settings from the card are placed where md.c reads them.
+rm -f /etc/config/openlsc/md
+setup; boot 1
+[ ! -e /etc/config/openlsc/md ] || fail "md without card file"
+echo "ok   no md file without openlsc/md"
+setup; mkdir -p "$C/openlsc"; printf 'enabled=1\nperson=1\n' > "$C/openlsc/md"; boot 1
+[ "$(cat /etc/config/openlsc/md)" = "$(printf 'enabled=1\nperson=1')" ] || fail "md settings"
+echo "ok   md settings seeded from the card"

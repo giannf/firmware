@@ -8,6 +8,9 @@ assistant, which OpenLSC no longer has), never published; they are kept as histo
 
 ### Added
 
+- AV100 (3225730): `compose.py --npu` also puts the person-detection helper on the rehearsal card, and the rehearsal
+  `go` links the stock `app_media` and model for it. `openlsc/md` on the card seeds the motion and person settings
+  (`docs/av100/npu.md`).
 - AV100 (3225730): `compose.py` knows a second stock version, 6.10.42 (`STOCK_VERSIONS`, picked by the partitions'
   SHA-256s and checked against `etc/app_swver`). For a version whose image has not run on hardware it writes the
   rehearsal card only, no `card-flash/` and no `flash-full.bin`. `overlay/bin/main.sh` takes the tuning file from

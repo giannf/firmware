@@ -71,6 +71,14 @@ unavailable. Both vendor files stay proprietary and never enter the source tree.
 In the main program (`firmware/core/npu.c`) the frames come from the 640 × 360 sub channel. Boxes are scaled onto
 the motion detector's 320 × 180 block grid for the "did the person move" gate.
 
+## Rehearsal card
+
+`compose.py --npu <helper>` also puts the helper on the rehearsal card (`rehearsal/openlsc_npu`, listed in `MD5SUMS`).
+A rehearsal boot still has the stock initrd, so `go` copies only the helper to `/usr/bin/openlsc_npu` and links
+`/usr/lib/openlsc_npu/app_media` and `svp_param.bin` to the stock `/bin/app_media` and `/sbin/svp_param.bin`: no 2 MB
+copy into RAM. Motion and person settings come from `openlsc/md` on the card (the lines of `/etc/config/openlsc/md`:
+`enabled=1`, `person=1`, `person_threshold=600`), copied at every boot because a rehearsal keeps its settings in a tmpfs.
+
 ## Results and thresholds
 
 Measured on one camera. A detection run takes 85–105 ms (about 140 ms for the first after a boot).
