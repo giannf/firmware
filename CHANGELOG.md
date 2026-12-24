@@ -8,6 +8,11 @@ assistant, which OpenLSC no longer has), never published; they are kept as histo
 
 ### Added
 
+- AV100 (3225730): `compose.py` knows a second stock version, 6.10.42 (`STOCK_VERSIONS`, picked by the partitions'
+  SHA-256s and checked against `etc/app_swver`). For a version whose image has not run on hardware it writes the
+  rehearsal card only, no `card-flash/` and no `flash-full.bin`. `overlay/bin/main.sh` takes the tuning file from
+  `/mnt/216-15fps-mo*.conf` (6.10.42 names it `216-15fps-mo_0702.conf`).
+
 - Kit signing: `tools/release/sign_kit.sh` signs a kit's `SHA256SUMS` with the project's kit key and checks the result.
   `kit/verify_kit.sh` trusts `keys/allowed_signers` when no `--allowed-signers` is given. The kit key is separate from
   the image key ([keys/README.md](keys/README.md)). Its fingerprints are also published outside the repository, at

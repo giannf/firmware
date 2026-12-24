@@ -7,7 +7,7 @@ unless the owner points it at their own stock backup.
 
     (cd firmware/board/av100 && python3 -m unittest -v test_app2)
 
-Needs Python 3.9+ only. 15 tests: 14 synthetic tests (APP2 parse/pack/verify, alignment, signature trailer, newc round trip)
+Needs Python 3.9+ only. 21 tests: 20 synthetic tests (APP2 parse/pack/verify, alignment, signature trailer, newc round trip, stock version selection)
 and `ComposeStockTests`, which is skipped unless `OPENLSC_AV100_PARTITIONS` names a directory with the owner's own stock
 partitions (`SPL.bin` ... `AK_CONFIG.bin`, the same as `compose.py --partitions`; needs the `lz4` command). It
 runs compose.py end to end with stand-in ARM ELF files for the programs and checks the image it writes into a

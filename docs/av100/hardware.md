@@ -66,7 +66,13 @@ verified backup of the whole flash before writing anything, and do not publish i
   `etc/app_swver` `0x061033`, `etc/app_hwver` `0x070000`, `etc/Version` SDK V1.02.05. The APP2 header area also
   contains the string `6.107-26031903`.
 - `etc/mcu_swver` `0x061006` and `etc/mcu_hwver` `0x070000` describe the AIC firmware and agree with its boot log.
-- Tuning file: `216-15fps-mo.conf` (tuning tool 6.107), two SC431AI profiles at 2560 × 1440; the file name says
+- **6.10.42** (`etc/app_swver` `0x061042`, reported on one unit, issue #15): the same partition layout, the same 5,399,040-byte
+  initrd with 137 entries, `etc/app_hwver` `0x070000`, `etc/Version` SDK V1.02.05, `etc/mcu_swver` `0x061006`, kernel
+  4.4.282 built 2026-07-01. The APP2 header area contains `6.107-260702`; the tuning file is named
+  `216-15fps-mo_0702.conf` (188,512 bytes, version 7, 24 modules and a 159-register sensor section, the same layout the
+  loader reads). Its partition SHA-256s are in `STOCK_VERSIONS` in `compose.py`. `compose.py` builds only the rehearsal
+  card for it: no OpenLSC image has run on a 6.10.42 unit yet, so `card-flash/` and `flash-full.bin` are not produced.
+- Tuning file: `216-15fps-mo.conf` (`216-15fps-mo_0702.conf` on 6.10.42; `main.sh` takes either), tuning tool 6.107, two SC431AI profiles at 2560 × 1440; the file name says
   15 fps and the profile metadata 30 fps. The camera runs at 15 fps (see [media.md](media.md)).
 - APP2 lists `aic8800_netdrv.ko` (the OSLINK/SDIO driver) and `ak_npu.ko` 1.0.01 (see [npu.md](npu.md)).
 

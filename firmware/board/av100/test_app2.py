@@ -208,9 +208,42 @@ class ComposeStockTests(unittest.TestCase):
             self.assertNotIn("etc/openlsc/release.pub", ents)  # no --ota-pub: no network update key in the image
             self.assertEqual(len(ents["etc/openlsc/rescue.md5"]["data"].splitlines()), len(list((here / "rescue").glob("*.sh"))))
             self.assertEqual(len((out / "CONFIG.bin").read_bytes()), 0x20000)
-            self.assertEqual(len((out / "flash-full.bin").read_bytes()), 8 << 20)
-            go = (out / "card-flash/test_shell/go").read_text()
-            self.assertNotIn("@", go.replace("$@", ""))
+            version = (ents["etc/app_swver"]["data"]).strip().decode()
+            self.assertIn(version, compose.STOCK_VERSIONS)
+            self.assertTrue((out / "card-rehearsal/test_shell/go").is_file())
+            if compose.STOCK_VERSIONS[version]["flash"]:
+                self.assertEqual(len((out / "flash-full.bin").read_bytes()), 8 << 20)
+                go = (out / "card-flash/test_shell/go").read_text()
+                self.assertNotIn("@", go.replace("$@", ""))
+            else:
+                self.assertFalse((out / "card-flash").exists() or (out / "flash-full.bin").exists())
+                self.assertIn("rehearsal only", (out / "MANIFEST.txt").read_text())
+
+
+class StockVersionTests(unittest.TestCase):
+    """compose.stock_version on synthetic partitions: every partition of one entry matches, or the run is refused."""
+    NAMES = ("APP2", "KERNEL", "SPL", "DTB")
+
+    def setUp(self):
+        self.parts = {v: {n: f"{v}-{n}".encode() for n in self.NAMES} for v in ("0xA", "0xB")}
+        table = {v: {"flash": v == "0xA", "sha": {n: compose.sha(b) for n, b in p.items()}} for v, p in self.parts.items()}
+        self.saved = compose.STOCK_VERSIONS
+        compose.STOCK_VERSIONS = {"0x061033": table["0xA"], "0x061042": table["0xB"]}
+        self.addCleanup(setattr, compose, "STOCK_VERSIONS", self.saved)
+
+    def test_each_version_is_recognised(self):
+        self.assertEqual(compose.stock_version(self.parts["0xA"]), "0x061033")
+        self.assertEqual(compose.stock_version(self.parts["0xB"]), "0x061042")
+
+    def test_mixed_versions_refused(self):
+        mixed = dict(self.parts["0xA"], KERNEL=self.parts["0xB"]["KERNEL"])
+        with self.assertRaisesRegex(SystemExit, "different stock versions"):
+            compose.stock_version(mixed)
+
+    def test_unknown_partition_named(self):
+        odd = dict(self.parts["0xB"], DTB=b"other")
+        with self.assertRaisesRegex(SystemExit, r"DTB\.bin does not match any verified stock dump"):
+            compose.stock_version(odd)
 
 
 class OtaPubTests(unittest.TestCase):

@@ -216,7 +216,9 @@ hwaddr() { ifconfig iot0 2>/dev/null | awk '/HWaddr/{print toupper($NF)}'; }
   : > /tmp/openlsc.getmac ) &        # 8b waits for this: both use netlink port $NET_PID (rehearsal 6, boot 2)
 
 # 8. ak_rtsp takes over the heartbeat on the same netlink port within a fraction of a second.
-cp /mnt/216-15fps-mo.conf /tmp/sensor_isp.conf
+conf=/mnt/216-15fps-mo.conf   # 6.10.42 ships it as 216-15fps-mo_0702.conf
+[ -f "$conf" ] || for conf in /mnt/216-15fps-mo*.conf; do [ -f "$conf" ] && break; done
+cp "$conf" /tmp/sensor_isp.conf
 kill9 hbfeed; i=0; while [ -n "$(pids hbfeed)" ] && [ $i -lt 50 ]; do usleep 20000; i=$((i+1)); done
 ( /usr/bin/ak_rtsp > /tmp/ak.log 2>&1; rc=$?
   kill9 camera-relay
